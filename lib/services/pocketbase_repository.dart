@@ -102,7 +102,7 @@ class PocketBaseRepository {
     }
   }
 
-  // 6. Bulk import MoCU master timetable JSON into PocketBase schedules & auto-provision lecturers, venues, programmes, & courses (Optimized with in-memory caching & concurrent batch execution)
+  // 6. Bulk import MoCU master timetable JSON into PocketBase schedules & auto-provision lecturers, venues, programmes, & courses (Robust error-isolated with valid select values)
   Future<int> importMasterTimetable(List<Map<String, dynamic>> timetableJson) async {
     int importedCount = 0;
     Set<String> uniqueInstructors = {};
@@ -110,7 +110,7 @@ class PocketBaseRepository {
     Set<String> uniqueProgrammes = {};
 
     try {
-      // 1. Fetch existing records once into memory cache to eliminate repetitive DB queries
+      // 1. Fetch existing records into memory cache to eliminate repetitive DB queries
       final existingCourses = await pb.collection('courses').getList(perPage: 500);
       final existingCourseCodes = existingCourses.items.map((c) => c.getStringValue('course_code')).toSet();
 
@@ -123,11 +123,14 @@ class PocketBaseRepository {
       final existingLecturers = await pb.collection('users').getList(filter: 'role = "lecturer"', perPage: 500);
       final existingLecturerNames = existingLecturers.items.map((l) => l.getStringValue('name').toLowerCase()).toSet();
 
-      List<Future> batchFutures = [];
-
+      // 2. Import schedules
       for (var item in timetableJson) {
-        batchFutures.add(pb.collection('schedules').create(body: item));
-        importedCount++;
+        try {
+          await pb.collection('schedules').create(body: item);
+          importedCount++;
+        } catch (e) {
+          print('Error creating schedule item: $e');
+        }
 
         final instructor = item['instructor']?.toString().trim();
         if (instructor != null && instructor.isNotEmpty) {
@@ -159,65 +162,78 @@ class PocketBaseRepository {
 
           if (courseCode.isNotEmpty && !existingCourseCodes.contains(courseCode)) {
             existingCourseCodes.add(courseCode);
-            batchFutures.add(pb.collection('courses').create(body: {
-              'course_code': courseCode,
-              'course_name': courseName.isNotEmpty ? courseName : courseCode,
-              'programme_code': progCode,
-              'year': year,
-            }));
+            try {
+              await pb.collection('courses').create(body: {
+                'course_code': courseCode,
+                'course_name': courseName.isNotEmpty ? courseName : courseCode,
+                'programme_code': progCode,
+                'year': year,
+              });
+            } catch (e) {
+              print('Error creating course $courseCode: $e');
+            }
           }
         }
       }
 
-      // Auto-provision programmes in memory cache check
+      // Auto-provision programmes
       for (var progCode in uniqueProgrammes) {
         if (!existingProgCodes.contains(progCode)) {
           existingProgCodes.add(progCode);
-          batchFutures.add(pb.collection('programmes').create(body: {
-            'code': progCode,
-            'name': '$progCode Degree Programme',
-            'years': 3,
-          }));
+          try {
+            await pb.collection('programmes').create(body: {
+              'code': progCode,
+              'name': '$progCode Degree Programme',
+              'years': 3,
+            });
+          } catch (e) {
+            print('Error creating programme $progCode: $e');
+          }
         }
       }
 
-      // Auto-provision lecturers in memory cache check
+      // Auto-provision lecturers
       for (var lecturerName in uniqueInstructors) {
         if (!existingLecturerNames.contains(lecturerName.toLowerCase())) {
           existingLecturerNames.add(lecturerName.toLowerCase());
           final slug = lecturerName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-          batchFutures.add(pb.collection('users').create(body: {
-            'email': 'lecturer_$slug@mocu.ac.tz',
-            'password': 'mocu12345password',
-            'passwordConfirm': 'mocu12345password',
-            'name': lecturerName,
-            'role': 'lecturer',
-            'registration_number': 'N/A',
-            'is_on_campus': true,
-            'latitude': -3.3456,
-            'longitude': 37.3312,
-          }));
+          try {
+            await pb.collection('users').create(body: {
+              'email': 'lecturer_$slug@mocu.ac.tz',
+              'password': 'mocu12345password',
+              'passwordConfirm': 'mocu12345password',
+              'name': lecturerName,
+              'role': 'lecturer',
+              'registration_number': 'N/A',
+              'is_on_campus': true,
+              'latitude': -3.3456,
+              'longitude': 37.3312,
+            });
+          } catch (e) {
+            print('Error creating lecturer $lecturerName: $e');
+          }
         }
       }
 
-      // Auto-provision venues in memory cache check
+      // Auto-provision venues (with valid select values: venue_type: 'theatre', status: 'available')
       for (var venueName in uniqueVenues) {
         if (!existingVenueNames.contains(venueName)) {
           existingVenueNames.add(venueName);
-          batchFutures.add(pb.collection('venues').create(body: {
-            'venue_name': venueName,
-            'building': 'MoCU Main Campus',
-            'capacity': 100,
-            'venue_type': 'Lecture Hall',
-            'status': 'Active',
-          }));
+          try {
+            await pb.collection('venues').create(body: {
+              'venue_name': venueName,
+              'building': 'MoCU Main Campus',
+              'capacity': 100,
+              'venue_type': 'theatre',
+              'status': 'available',
+            });
+          } catch (e) {
+            print('Error creating venue $venueName: $e');
+          }
         }
       }
-
-      // 3. Execute all network requests concurrently in parallel
-      await Future.wait(batchFutures);
     } catch (e) {
-      print('Error during optimized batch timetable import: $e');
+      print('Error during timetable import: $e');
       rethrow;
     }
 
