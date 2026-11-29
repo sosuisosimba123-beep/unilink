@@ -102,7 +102,7 @@ class PocketBaseRepository {
     }
   }
 
-  // 6. Bulk import MoCU master timetable JSON into PocketBase schedules & auto-provision lecturers, venues, programmes, & courses (Robust error-isolated with valid select values)
+  // 6. Bulk import MoCU master timetable JSON into PocketBase schedules & auto-provision lecturers, venues, programmes, & courses (Chunked batch execution with rate-limit protection)
   Future<int> importMasterTimetable(List<Map<String, dynamic>> timetableJson) async {
     int importedCount = 0;
     Set<String> uniqueInstructors = {};
@@ -123,14 +123,12 @@ class PocketBaseRepository {
       final existingLecturers = await pb.collection('users').getList(filter: 'role = "lecturer"', perPage: 500);
       final existingLecturerNames = existingLecturers.items.map((l) => l.getStringValue('name').toLowerCase()).toSet();
 
-      // 2. Import schedules
+      List<Future Function()> tasks = [];
+
+      // 2. Queue schedule items
       for (var item in timetableJson) {
-        try {
-          await pb.collection('schedules').create(body: item);
-          importedCount++;
-        } catch (e) {
-          print('Error creating schedule item: $e');
-        }
+        tasks.add(() => pb.collection('schedules').create(body: item));
+        importedCount++;
 
         final instructor = item['instructor']?.toString().trim();
         if (instructor != null && instructor.isNotEmpty) {
@@ -162,75 +160,72 @@ class PocketBaseRepository {
 
           if (courseCode.isNotEmpty && !existingCourseCodes.contains(courseCode)) {
             existingCourseCodes.add(courseCode);
-            try {
-              await pb.collection('courses').create(body: {
-                'course_code': courseCode,
-                'course_name': courseName.isNotEmpty ? courseName : courseCode,
-                'programme_code': progCode,
-                'year': year,
-              });
-            } catch (e) {
-              print('Error creating course $courseCode: $e');
-            }
+            tasks.add(() => pb.collection('courses').create(body: {
+              'course_code': courseCode,
+              'course_name': courseName.isNotEmpty ? courseName : courseCode,
+              'programme_code': progCode,
+              'year': year,
+            }));
           }
         }
       }
 
-      // Auto-provision programmes
+      // Queue programmes
       for (var progCode in uniqueProgrammes) {
         if (!existingProgCodes.contains(progCode)) {
           existingProgCodes.add(progCode);
-          try {
-            await pb.collection('programmes').create(body: {
-              'code': progCode,
-              'name': '$progCode Degree Programme',
-              'years': 3,
-            });
-          } catch (e) {
-            print('Error creating programme $progCode: $e');
-          }
+          tasks.add(() => pb.collection('programmes').create(body: {
+            'code': progCode,
+            'name': '$progCode Degree Programme',
+            'years': 3,
+          }));
         }
       }
 
-      // Auto-provision lecturers
+      // Queue lecturers
       for (var lecturerName in uniqueInstructors) {
         if (!existingLecturerNames.contains(lecturerName.toLowerCase())) {
           existingLecturerNames.add(lecturerName.toLowerCase());
           final slug = lecturerName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-          try {
-            await pb.collection('users').create(body: {
-              'email': 'lecturer_$slug@mocu.ac.tz',
-              'password': 'mocu12345password',
-              'passwordConfirm': 'mocu12345password',
-              'name': lecturerName,
-              'role': 'lecturer',
-              'registration_number': 'N/A',
-              'is_on_campus': true,
-              'latitude': -3.3456,
-              'longitude': 37.3312,
-            });
-          } catch (e) {
-            print('Error creating lecturer $lecturerName: $e');
-          }
+          tasks.add(() => pb.collection('users').create(body: {
+            'email': 'lecturer_$slug@mocu.ac.tz',
+            'password': 'mocu12345password',
+            'passwordConfirm': 'mocu12345password',
+            'name': lecturerName,
+            'role': 'lecturer',
+            'registration_number': 'N/A',
+            'is_on_campus': true,
+            'latitude': -3.3456,
+            'longitude': 37.3312,
+          }));
         }
       }
 
-      // Auto-provision venues (with valid select values: venue_type: 'theatre', status: 'available')
+      // Queue venues
       for (var venueName in uniqueVenues) {
         if (!existingVenueNames.contains(venueName)) {
           existingVenueNames.add(venueName);
-          try {
-            await pb.collection('venues').create(body: {
-              'venue_name': venueName,
-              'building': 'MoCU Main Campus',
-              'capacity': 100,
-              'venue_type': 'theatre',
-              'status': 'available',
-            });
-          } catch (e) {
-            print('Error creating venue $venueName: $e');
-          }
+          tasks.add(() => pb.collection('venues').create(body: {
+            'venue_name': venueName,
+            'building': 'MoCU Main Campus',
+            'capacity': 100,
+            'venue_type': 'theatre',
+            'status': 'available',
+          }));
         }
+      }
+
+      // 3. Execute tasks in controlled chunks of 10 with a 50ms pause to prevent "Failed to fetch" connection aborts
+      const int chunkSize = 10;
+      for (var i = 0; i < tasks.length; i += chunkSize) {
+        final end = i + chunkSize < tasks.length ? i + chunkSize : tasks.length;
+        final chunk = tasks.sublist(i, end);
+        try {
+          await Future.wait(chunk.map((task) => task()));
+        } catch (e) {
+          print('Error in chunk $i: $e');
+        }
+        await Future.delayed(const Duration(milliseconds: 50));
       }
     } catch (e) {
       print('Error during timetable import: $e');
