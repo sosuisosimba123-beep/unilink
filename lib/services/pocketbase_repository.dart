@@ -102,18 +102,33 @@ class PocketBaseRepository {
     }
   }
 
-  // 6. Bulk import MoCU master timetable JSON into PocketBase schedules & auto-provision lecturers, venues, programmes, & courses
+  // 6. Bulk import MoCU master timetable JSON into PocketBase schedules & auto-provision lecturers, venues, programmes, & courses (Optimized with in-memory caching & concurrent batch execution)
   Future<int> importMasterTimetable(List<Map<String, dynamic>> timetableJson) async {
     int importedCount = 0;
     Set<String> uniqueInstructors = {};
     Set<String> uniqueVenues = {};
     Set<String> uniqueProgrammes = {};
 
-    for (var item in timetableJson) {
-      try {
-        await pb.collection('schedules').create(body: item);
+    try {
+      // 1. Fetch existing records once into memory cache to eliminate repetitive DB queries
+      final existingCourses = await pb.collection('courses').getList(perPage: 500);
+      final existingCourseCodes = existingCourses.items.map((c) => c.getStringValue('course_code')).toSet();
+
+      final existingVenues = await pb.collection('venues').getList(perPage: 500);
+      final existingVenueNames = existingVenues.items.map((v) => v.getStringValue('venue_name')).toSet();
+
+      final existingProgrammes = await pb.collection('programmes').getList(perPage: 500);
+      final existingProgCodes = existingProgrammes.items.map((p) => p.getStringValue('code')).toSet();
+
+      final existingLecturers = await pb.collection('users').getList(filter: 'role = "lecturer"', perPage: 500);
+      final existingLecturerNames = existingLecturers.items.map((l) => l.getStringValue('name').toLowerCase()).toSet();
+
+      List<Future> batchFutures = [];
+
+      for (var item in timetableJson) {
+        batchFutures.add(pb.collection('schedules').create(body: item));
         importedCount++;
-        
+
         final instructor = item['instructor']?.toString().trim();
         if (instructor != null && instructor.isNotEmpty) {
           uniqueInstructors.add(instructor);
@@ -142,57 +157,36 @@ class PocketBaseRepository {
             year = 4;
           }
 
-          if (courseCode.isNotEmpty) {
-            try {
-              final existingCourse = await pb.collection('courses').getList(
-                filter: 'course_code = "$courseCode"',
-              );
-              if (existingCourse.items.isEmpty) {
-                await pb.collection('courses').create(body: {
-                  'course_code': courseCode,
-                  'course_name': courseName.isNotEmpty ? courseName : courseCode,
-                  'programme_code': progCode,
-                  'year': year,
-                });
-              }
-            } catch (e) {
-              print('Error auto-provisioning course $courseCode: $e');
-            }
+          if (courseCode.isNotEmpty && !existingCourseCodes.contains(courseCode)) {
+            existingCourseCodes.add(courseCode);
+            batchFutures.add(pb.collection('courses').create(body: {
+              'course_code': courseCode,
+              'course_name': courseName.isNotEmpty ? courseName : courseCode,
+              'programme_code': progCode,
+              'year': year,
+            }));
           }
         }
-      } catch (e) {
-        print('Error importing timetable item: $e');
       }
-    }
 
-    // Auto-provision programme records
-    for (var progCode in uniqueProgrammes) {
-      try {
-        final existingProg = await pb.collection('programmes').getList(
-          filter: 'code = "$progCode"',
-        );
-        if (existingProg.items.isEmpty) {
-          await pb.collection('programmes').create(body: {
+      // Auto-provision programmes in memory cache check
+      for (var progCode in uniqueProgrammes) {
+        if (!existingProgCodes.contains(progCode)) {
+          existingProgCodes.add(progCode);
+          batchFutures.add(pb.collection('programmes').create(body: {
             'code': progCode,
             'name': '$progCode Degree Programme',
             'years': 3,
-          });
+          }));
         }
-      } catch (e) {
-        print('Error auto-provisioning programme $progCode: $e');
       }
-    }
 
-    // Auto-provision stub user records for unique lecturers with default MoCU campus coordinates (-3.3456, 37.3312)
-    for (var lecturerName in uniqueInstructors) {
-      try {
-        final existing = await pb.collection('users').getList(
-          filter: 'role = "lecturer" && name ~ "$lecturerName"',
-        );
-
-        if (existing.items.isEmpty) {
+      // Auto-provision lecturers in memory cache check
+      for (var lecturerName in uniqueInstructors) {
+        if (!existingLecturerNames.contains(lecturerName.toLowerCase())) {
+          existingLecturerNames.add(lecturerName.toLowerCase());
           final slug = lecturerName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-          await pb.collection('users').create(body: {
+          batchFutures.add(pb.collection('users').create(body: {
             'email': 'lecturer_$slug@mocu.ac.tz',
             'password': 'mocu12345password',
             'passwordConfirm': 'mocu12345password',
@@ -202,32 +196,28 @@ class PocketBaseRepository {
             'is_on_campus': true,
             'latitude': -3.3456,
             'longitude': 37.3312,
-          });
+          }));
         }
-      } catch (e) {
-        print('Error auto-provisioning lecturer $lecturerName: $e');
       }
-    }
 
-    // Auto-provision venue records from JSON timetable
-    for (var venueName in uniqueVenues) {
-      try {
-        final existing = await pb.collection('venues').getList(
-          filter: 'venue_name ~ "$venueName"',
-        );
-
-        if (existing.items.isEmpty) {
-          await pb.collection('venues').create(body: {
+      // Auto-provision venues in memory cache check
+      for (var venueName in uniqueVenues) {
+        if (!existingVenueNames.contains(venueName)) {
+          existingVenueNames.add(venueName);
+          batchFutures.add(pb.collection('venues').create(body: {
             'venue_name': venueName,
             'building': 'MoCU Main Campus',
             'capacity': 100,
             'venue_type': 'Lecture Hall',
             'status': 'Active',
-          });
+          }));
         }
-      } catch (e) {
-        print('Error auto-provisioning venue $venueName: $e');
       }
+
+      // 3. Execute all network requests concurrently in parallel
+      await Future.wait(batchFutures);
+    } catch (e) {
+      print('Error during optimized batch timetable import: $e');
     }
 
     return importedCount;
