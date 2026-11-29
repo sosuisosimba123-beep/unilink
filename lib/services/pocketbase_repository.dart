@@ -218,6 +218,7 @@ class PocketBaseRepository {
       await Future.wait(batchFutures);
     } catch (e) {
       print('Error during optimized batch timetable import: $e');
+      rethrow;
     }
 
     return importedCount;
