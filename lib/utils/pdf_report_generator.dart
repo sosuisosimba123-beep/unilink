@@ -9,6 +9,7 @@ class PdfReportGenerator {
     required ClassSessionModel session,
     required List<AttendanceRecordModel> records,
     String institutionName = 'MOSHI COOPERATIVE UNIVERSITY (MoCU)',
+    pw.MemoryImage? institutionLogo,
   }) async {
     final pdf = pw.Document();
 
@@ -20,9 +21,15 @@ class PdfReportGenerator {
           return pw.Container(
             alignment: pw.Alignment.centerRight,
             margin: const pw.EdgeInsets.only(top: 10),
-            child: pw.Text(
-              'Powered by Unilink • Intelligent Campus Attendance Platform (Page ${context.pageNumber} of ${context.pagesCount})',
-              style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
+            child: pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Text('Official Institutional Attendance Document', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600)),
+                pw.Text(
+                  'Powered by Unilink • Intelligent Campus Attendance Platform (Page ${context.pageNumber} of ${context.pagesCount})',
+                  style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
+                ),
+              ],
             ),
           );
         },
@@ -31,17 +38,29 @@ class PdfReportGenerator {
             pw.Row(
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
               children: [
-                pw.Column(
-                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                pw.Row(
                   children: [
-                    pw.Text(institutionName, style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold, color: PdfColors.indigo900)),
-                    pw.Text('Official Academic Attendance & Exam Eligibility Report', style: pw.TextStyle(fontSize: 10, color: PdfColors.grey700)),
+                    if (institutionLogo != null) ...[
+                      pw.SizedBox(
+                        width: 36,
+                        height: 36,
+                        child: pw.Image(institutionLogo),
+                      ),
+                      pw.SizedBox(width: 12),
+                    ],
+                    pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        pw.Text(institutionName, style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold, color: PdfColors.indigo900)),
+                        pw.Text('Official Academic Attendance & Exam Eligibility Report', style: pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
+                      ],
+                    ),
                   ],
                 ),
                 pw.Container(
                   padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   decoration: const pw.BoxDecoration(
-                    color: PdfColors.indigo900,
+                    color: PdfColors.black,
                     borderRadius: pw.BorderRadius.all(pw.Radius.circular(6)),
                   ),
                   child: pw.Text('unilink', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold, color: PdfColors.white)),
