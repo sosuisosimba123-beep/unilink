@@ -8,6 +8,7 @@ class ScheduleModel {
   final String endTime;
   final String venue;
   final String instructor;
+  final String groupCode;
 
   ScheduleModel({
     required this.id,
@@ -19,6 +20,7 @@ class ScheduleModel {
     required this.endTime,
     required this.venue,
     required this.instructor,
+    required this.groupCode,
   });
 
   factory ScheduleModel.fromJson(Map<String, dynamic> json) {
@@ -32,6 +34,7 @@ class ScheduleModel {
       endTime: json['end_time'] ?? '',
       venue: json['venue'] ?? '',
       instructor: json['instructor'] ?? '',
+      groupCode: json['group_code'] ?? '',
     );
   }
 
@@ -45,5 +48,6 @@ class ScheduleModel {
         'end_time': endTime,
         'venue': venue,
         'instructor': instructor,
+        'group_code': groupCode,
       };
 }

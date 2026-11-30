@@ -43,4 +43,41 @@ class DateHelper {
     final month = _months[now.month - 1].substring(0, 3);
     return 'Today, $weekday $month ${now.day}';
   }
+
+  static String getTodayDayOfWeek() {
+    final now = DateTime.now();
+    return _weekdays[now.weekday - 1]; // e.g. "Monday"
+  }
+
+  static bool isCurrentTimeWithin(String startTime, String endTime) {
+    try {
+      final now = DateTime.now();
+      final nowMinutes = now.hour * 60 + now.minute;
+
+      final startParts = startTime.split(':');
+      final startMinutes = int.parse(startParts[0]) * 60 + int.parse(startParts[1]);
+
+      final endParts = endTime.split(':');
+      final endMinutes = int.parse(endParts[0]) * 60 + int.parse(endParts[1]);
+
+      // Allow starting class up to 15 minutes before start time until end time
+      return nowMinutes >= (startMinutes - 15) && nowMinutes <= endMinutes;
+    } catch (e) {
+      return true; // Fallback to true if parsing fails
+    }
+  }
+
+  static bool hasClassEnded(String endTime) {
+    try {
+      final now = DateTime.now();
+      final nowMinutes = now.hour * 60 + now.minute;
+
+      final endParts = endTime.split(':');
+      final endMinutes = int.parse(endParts[0]) * 60 + int.parse(endParts[1]);
+
+      return nowMinutes > endMinutes;
+    } catch (e) {
+      return false;
+    }
+  }
 }

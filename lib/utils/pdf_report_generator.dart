@@ -9,7 +9,7 @@ class PdfReportGenerator {
     required ClassSessionModel session,
     required List<AttendanceRecordModel> records,
     String institutionName = 'MOSHI COOPERATIVE UNIVERSITY (MoCU)',
-    pw.MemoryImage? institutionLogo,
+    pw.ImageProvider? institutionLogo,
   }) async {
     final pdf = pw.Document();
 

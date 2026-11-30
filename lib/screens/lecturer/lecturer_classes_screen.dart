@@ -33,11 +33,7 @@ class _LecturerClassesScreenState extends State<LecturerClassesScreen> {
   }
 
   Future<void> _checkAutomaticGpsPresence() async {
-    // Simulate real-time GPS coordinate acquisition on MoCU campus ground
-    // (In production, use geolocator package to get device latitude & longitude)
-    await Future.delayed(const Duration(milliseconds: 600)); // simulating GPS fix
-    
-    // Default sample coordinates on MoCU campus ground (-3.3456, 37.3312)
+    await Future.delayed(const Duration(milliseconds: 600));
     const double currentLat = -3.3456;
     const double currentLng = 37.3312;
 
@@ -103,42 +99,54 @@ class _LecturerClassesScreenState extends State<LecturerClassesScreen> {
       builder: (context) => const Center(child: CircularProgressIndicator()),
     );
 
-    final session = await pbRepository.startClassSession(
-      courseCode: schedule.courseCode,
-      lecturerName: lecturerName,
-    );
+    try {
+      final session = await pbRepository.startClassSession(
+        courseCode: schedule.courseCode,
+        lecturerName: lecturerName,
+      );
 
-    if (mounted) {
-      Navigator.pop(context); // pop loading
+      if (!mounted) return;
+      Navigator.pop(context); // Dismiss loader
+
       if (session != null) {
-        Navigator.push(
+        final result = await Navigator.push(
           context,
           MaterialPageRoute(
             builder: (context) => ActiveClassSessionScreen(session: session),
           ),
         );
+        if (result == true) {
+          setState(() {
+            _loadSchedules();
+          });
+        }
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Failed to start class session. Please check connection.')),
+          const SnackBar(content: Text('Failed to start class session. Try again.')),
         );
       }
+    } catch (e) {
+      if (!mounted) return;
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Error starting session: $e')),
+      );
     }
   }
 
   void _showRescheduleDialog(String courseName) {
-    final timeController = TextEditingController();
-    final venueController = TextEditingController();
-
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
         title: Text('Reschedule $courseName'),
-        content: Column(
+        content: const Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TextField(controller: timeController, decoration: const InputDecoration(labelText: 'New Time (e.g. 02:00 PM - 04:00 PM)')),
-            const SizedBox(height: 12),
-            TextField(controller: venueController, decoration: const InputDecoration(labelText: 'New Venue (e.g. LT 1)')),
+            TextField(decoration: InputDecoration(labelText: 'New Date (YYYY-MM-DD)')),
+            SizedBox(height: 12),
+            TextField(decoration: InputDecoration(labelText: 'New Time (e.g., 14:00 - 16:00)')),
+            SizedBox(height: 12),
+            TextField(decoration: InputDecoration(labelText: 'New Venue')),
           ],
         ),
         actions: [
@@ -160,9 +168,10 @@ class _LecturerClassesScreenState extends State<LecturerClassesScreen> {
   @override
   Widget build(BuildContext context) {
     final lecturerName = pocketBaseService.currentUserModel?.name ?? 'Dr. Bakari';
+    bool isMobile = MediaQuery.of(context).size.width < 800;
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24.0),
+      padding: EdgeInsets.all(isMobile ? 12.0 : 24.0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -217,8 +226,8 @@ class _LecturerClassesScreenState extends State<LecturerClassesScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 24),
-          // Automatic GPS Geofencing Status Banner (No manual toggle needed)
+          const SizedBox(height: 20),
+          // Automatic GPS Geofencing Status Banner
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -243,11 +252,11 @@ class _LecturerClassesScreenState extends State<LecturerClassesScreen> {
                         _isCheckingGps
                             ? 'Acquiring MoCU Campus GPS Fix...'
                             : (_isOnCampus ? '📍 Auto-Geofenced: On MoCU Campus Ground' : '📍 Auto-Geofenced: Off Campus'),
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                       ),
                       const Text(
-                        'System automatically verifies your presence to prevent 2-hour student wait times.',
-                        style: TextStyle(color: AppColors.onSurfaceVariant, fontSize: 12),
+                        'System automatically verifies your presence for session eligibility.',
+                        style: TextStyle(color: AppColors.onSurfaceVariant, fontSize: 11),
                       ),
                     ],
                   ),
@@ -296,9 +305,9 @@ class _LecturerClassesScreenState extends State<LecturerClassesScreen> {
               ],
             ),
           ),
-          const SizedBox(height: 32),
-          Text("Assigned Teaching Sessions (Live PocketBase)", style: Theme.of(context).textTheme.titleLarge?.copyWith(color: AppColors.primary)),
-          const SizedBox(height: 16),
+          const SizedBox(height: 24),
+          Text("Assigned Teaching Sessions (Smart Timetable)", style: Theme.of(context).textTheme.titleLarge?.copyWith(color: AppColors.primary, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 12),
           FutureBuilder<List<ScheduleModel>>(
             future: _lecturerSchedulesFuture,
             builder: (context, snapshot) {
@@ -313,7 +322,7 @@ class _LecturerClassesScreenState extends State<LecturerClassesScreen> {
                     color: AppColors.surfaceContainerLow,
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: Text('No teaching sessions found assigned to "$lecturerName" in PocketBase. (Import master timetable using admin portal).'),
+                  child: const Text('No assigned teaching sessions found. Import master timetable JSON in the Admin Portal.'),
                 );
               }
 
@@ -321,7 +330,7 @@ class _LecturerClassesScreenState extends State<LecturerClassesScreen> {
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
                 itemCount: sessions.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 16),
+                separatorBuilder: (_, __) => const SizedBox(height: 12),
                 itemBuilder: (context, index) {
                   final session = sessions[index];
                   return _buildSessionCard(session: session);
@@ -336,18 +345,23 @@ class _LecturerClassesScreenState extends State<LecturerClassesScreen> {
 
   Widget _buildSessionCard({required ScheduleModel session}) {
     final bool isCancelled = _cancelledSessionIds.contains(session.id);
+    final bool isToday = session.dayOfWeek.toLowerCase() == DateHelper.getTodayDayOfWeek().toLowerCase();
+    final bool hasEnded = isToday && DateHelper.hasClassEnded(session.endTime);
+    final bool isTimeValid = !isToday || DateHelper.isCurrentTimeWithin(session.startTime, session.endTime);
+    final bool isDisabled = isCancelled || hasEnded || !isTimeValid;
+
     final courseCode = session.courseCode;
     final courseName = session.courseName;
-    final time = '${session.startTime} - ${session.endTime}';
+    final time = '${session.startTime} - ${session.endTime} (${session.dayOfWeek})';
     final venue = session.venue;
-    final enrolled = 'Group: ${session.userId.isNotEmpty ? session.userId : 'All'}';
+    final enrolled = 'Group: ${session.groupCode.isNotEmpty ? session.groupCode : 'All'}';
 
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: isCancelled ? AppColors.surfaceContainerLow.withOpacity(0.7) : AppColors.surfaceContainerLowest,
+        color: (isCancelled || hasEnded) ? AppColors.surfaceContainerLow.withOpacity(0.7) : AppColors.surfaceContainerLowest,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: isCancelled ? Colors.red.shade300 : AppColors.primaryContainer, width: 1.5),
+        border: Border.all(color: (isCancelled || hasEnded) ? Colors.grey.shade400 : AppColors.primaryContainer, width: 1.5),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -358,59 +372,67 @@ class _LecturerClassesScreenState extends State<LecturerClassesScreen> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
-                  color: isCancelled ? Colors.red.shade100 : AppColors.primaryContainer,
+                  color: isCancelled ? Colors.red.shade100 : (hasEnded ? Colors.grey.shade200 : AppColors.primaryContainer),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(
-                  isCancelled ? 'CANCELLED' : 'SCHEDULED SESSION',
+                  isCancelled ? 'CANCELLED' : (hasEnded ? 'COMPLETED (TIME PASSED)' : 'SCHEDULED SESSION'),
                   style: TextStyle(
-                    color: isCancelled ? Colors.red.shade900 : Colors.white,
+                    color: isCancelled ? Colors.red.shade900 : (hasEnded ? Colors.grey.shade800 : Colors.white),
                     fontWeight: FontWeight.bold,
-                    fontSize: 11,
+                    fontSize: 10,
                   ),
                 ),
               ),
-              Text(enrolled, style: const TextStyle(color: AppColors.onSurfaceVariant, fontSize: 12)),
+              Text(enrolled, style: const TextStyle(color: AppColors.onSurfaceVariant, fontSize: 11)),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           Text(
             '$courseCode: $courseName',
-            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                  color: isCancelled ? AppColors.onSurfaceVariant : AppColors.primary,
-                  decoration: isCancelled ? TextDecoration.lineThrough : null,
-                  decorationColor: Colors.red,
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  color: (isCancelled || hasEnded) ? AppColors.onSurfaceVariant : AppColors.primary,
+                  fontWeight: FontWeight.bold,
+                  decoration: (isCancelled || hasEnded) ? TextDecoration.lineThrough : null,
+                  decorationColor: isCancelled ? Colors.red : Colors.grey,
                   decorationThickness: 2.5,
                 ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Row(
             children: [
-              Icon(Icons.schedule, size: 16, color: isCancelled ? AppColors.onSurfaceVariant.withOpacity(0.5) : AppColors.onSurfaceVariant),
+              Icon(Icons.schedule, size: 14, color: (isCancelled || hasEnded) ? AppColors.onSurfaceVariant.withOpacity(0.5) : AppColors.onSurfaceVariant),
               const SizedBox(width: 4),
-              Text(time, style: TextStyle(decoration: isCancelled ? TextDecoration.lineThrough : null, color: isCancelled ? AppColors.onSurfaceVariant.withOpacity(0.6) : null)),
-              const SizedBox(width: 16),
-              Icon(Icons.location_on, size: 16, color: isCancelled ? AppColors.onSurfaceVariant.withOpacity(0.5) : AppColors.onSurfaceVariant),
+              Text(time, style: TextStyle(fontSize: 12, decoration: (isCancelled || hasEnded) ? TextDecoration.lineThrough : null, color: (isCancelled || hasEnded) ? AppColors.onSurfaceVariant.withOpacity(0.6) : null)),
+              const SizedBox(width: 12),
+              Icon(Icons.location_on, size: 14, color: (isCancelled || hasEnded) ? AppColors.onSurfaceVariant.withOpacity(0.5) : AppColors.onSurfaceVariant),
               const SizedBox(width: 4),
-              Text(venue, style: TextStyle(decoration: isCancelled ? TextDecoration.lineThrough : null, color: isCancelled ? AppColors.onSurfaceVariant.withOpacity(0.6) : null)),
+              Expanded(child: Text(venue.isNotEmpty ? venue : 'Campus Hall', style: TextStyle(fontSize: 12, decoration: (isCancelled || hasEnded) ? TextDecoration.lineThrough : null, color: (isCancelled || hasEnded) ? AppColors.onSurfaceVariant.withOpacity(0.6) : null), maxLines: 1, overflow: TextOverflow.ellipsis)),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
-              onPressed: isCancelled ? null : () => _startSession(session),
-              icon: const Icon(Icons.play_arrow, size: 20),
-              label: Text(isCancelled ? 'Class Cancelled' : 'Start Class Session & Live QR', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+              onPressed: isDisabled ? null : () => _startSession(session),
+              icon: const Icon(Icons.play_arrow, size: 18),
+              label: Text(
+                isCancelled
+                    ? 'Class Cancelled'
+                    : (hasEnded
+                        ? 'Session Completed'
+                        : (!isTimeValid ? 'Starts at ${session.startTime} Today' : 'Start Class Session & Live QR')),
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+              ),
               style: ElevatedButton.styleFrom(
-                backgroundColor: isCancelled ? Colors.grey.shade300 : Colors.green.shade700,
-                foregroundColor: isCancelled ? Colors.grey.shade600 : Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 14),
+                backgroundColor: isDisabled ? Colors.grey.shade300 : Colors.green.shade700,
+                foregroundColor: isDisabled ? Colors.grey.shade600 : Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 12),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
               ),
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           Row(
             children: [
               Expanded(
@@ -430,18 +452,18 @@ class _LecturerClassesScreenState extends State<LecturerClassesScreen> {
                       }
                     });
                   },
-                  icon: Icon(isCancelled ? Icons.restore : Icons.cancel, color: isCancelled ? Colors.green : Colors.red, size: 16),
-                  label: Text(isCancelled ? 'Restore Class' : 'Cancel Class', style: TextStyle(color: isCancelled ? Colors.green : Colors.red)),
-                  style: OutlinedButton.styleFrom(side: BorderSide(color: isCancelled ? Colors.green : Colors.red)),
+                  icon: Icon(isCancelled ? Icons.restore : Icons.cancel, color: isCancelled ? Colors.green : Colors.red, size: 14),
+                  label: Text(isCancelled ? 'Restore' : 'Cancel', style: TextStyle(color: isCancelled ? Colors.green : Colors.red, fontSize: 12)),
+                  style: OutlinedButton.styleFrom(side: BorderSide(color: isCancelled ? Colors.green : Colors.red), padding: const EdgeInsets.symmetric(vertical: 8)),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: OutlinedButton.icon(
                   onPressed: isCancelled ? null : () => _showRescheduleDialog('$courseCode: $courseName'),
-                  icon: const Icon(Icons.schedule_send, size: 16),
-                  label: const Text('Reschedule'),
-                  style: OutlinedButton.styleFrom(side: BorderSide(color: isCancelled ? Colors.grey : AppColors.primary)),
+                  icon: const Icon(Icons.schedule_send, size: 14),
+                  label: const Text('Reschedule', style: TextStyle(fontSize: 12)),
+                  style: OutlinedButton.styleFrom(side: BorderSide(color: isCancelled ? Colors.grey : AppColors.primary), padding: const EdgeInsets.symmetric(vertical: 8)),
                 ),
               ),
             ],

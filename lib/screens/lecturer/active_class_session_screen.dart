@@ -9,6 +9,8 @@ import '../../services/pocketbase_repository.dart';
 import '../../services/pocketbase_service.dart';
 import '../../utils/attendance_qr_helper.dart';
 import '../../utils/pdf_report_generator.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
 
 class ActiveClassSessionScreen extends StatefulWidget {
   final ClassSessionModel session;
@@ -90,8 +92,23 @@ class _ActiveClassSessionScreenState extends State<ActiveClassSessionScreen> {
     // 2. End session in PocketBase
     await pbRepository.endClassSession(_session.id);
 
-    // 3. Generate and share PDF report with complete fresh records
-    await PdfReportGenerator.generateAndShareReport(session: _session, records: freshRecords);
+    // 3. Fetch institution logo for PDF
+    pw.ImageProvider? institutionLogo;
+    try {
+      final logoUrl = await pbRepository.getInstitutionLogoUrl();
+      if (logoUrl != null) {
+        institutionLogo = await networkImage(logoUrl);
+      }
+    } catch (e) {
+      print('Error loading institution logo: $e');
+    }
+
+    // 4. Generate and share PDF report with complete fresh records and institutional logo
+    await PdfReportGenerator.generateAndShareReport(
+      session: _session,
+      records: freshRecords,
+      institutionLogo: institutionLogo,
+    );
     
     if (mounted) {
       Navigator.pop(context, true);

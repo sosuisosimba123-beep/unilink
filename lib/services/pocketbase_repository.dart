@@ -50,6 +50,23 @@ class PocketBaseRepository {
     }
   }
 
+  // Fetch institution logo URL
+  Future<String?> getInstitutionLogoUrl() async {
+    try {
+      final records = await pb.collection('institution').getList(page: 1, perPage: 1);
+      if (records.items.isNotEmpty) {
+        final record = records.items.first;
+        final logoFilename = record.getStringValue('logo');
+        if (logoFilename.isNotEmpty) {
+          return pb.files.getUrl(record, logoFilename).toString();
+        }
+      }
+    } catch (e) {
+      print('Error fetching institution logo: $e');
+    }
+    return null;
+  }
+
   // 3. Fetch schedules filtered by group_code or user
   Future<List<ScheduleModel>> getSchedules({String? userId, String? groupCode}) async {
     try {
