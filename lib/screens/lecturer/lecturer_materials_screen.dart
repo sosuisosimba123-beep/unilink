@@ -76,14 +76,25 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                 const SizedBox(height: 16),
                 OutlinedButton.icon(
                   onPressed: () async {
-                    final result = await FilePicker.platform.pickFiles(withData: true);
-                    if (result != null && result.files.isNotEmpty) {
-                      setStateDialog(() {
-                        pickedFile = result.files.first;
-                        if (titleController.text.isEmpty) {
-                          titleController.text = pickedFile!.name;
-                        }
-                      });
+                    try {
+                      final result = await FilePicker.platform.pickFiles(
+                        withData: true,
+                        allowMultiple: false,
+                      );
+                      if (result != null && result.files.isNotEmpty) {
+                        setStateDialog(() {
+                          pickedFile = result.files.first;
+                          if (titleController.text.isEmpty) {
+                            titleController.text = pickedFile!.name;
+                          }
+                        });
+                      }
+                    } catch (e) {
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('File picker error: $e')),
+                        );
+                      }
                     }
                   },
                   icon: const Icon(Icons.attach_file),
@@ -96,7 +107,7 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                 const SizedBox(height: 16),
                 TextField(
                   controller: titleController,
-                  decoration: const InputDecoration(labelText: 'Material Title'),
+                  decoration: const InputDecoration(labelText: 'Material Title (or Filename)'),
                 ),
                 const SizedBox(height: 16),
                 TextField(
