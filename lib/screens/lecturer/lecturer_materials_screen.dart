@@ -72,7 +72,42 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Choose a document from your device to upload to PocketBase for students.'),
+                const Text('Choose a document from your device or use quick templates to publish to PocketBase for students.'),
+                const SizedBox(height: 12),
+                // Quick preset chips
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    ActionChip(
+                      label: const Text('📖 Lecture Notes'),
+                      onPressed: () {
+                        setStateDialog(() {
+                          sectionController.text = 'Lecture Notes';
+                          if (titleController.text.isEmpty) titleController.text = 'Chapter Notes.pdf';
+                        });
+                      },
+                    ),
+                    ActionChip(
+                      label: const Text('📊 Slides'),
+                      onPressed: () {
+                        setStateDialog(() {
+                          sectionController.text = 'Lecture Slides';
+                          if (titleController.text.isEmpty) titleController.text = 'Slides.pptx';
+                        });
+                      },
+                    ),
+                    ActionChip(
+                      label: const Text('📝 Assignment'),
+                      onPressed: () {
+                        setStateDialog(() {
+                          sectionController.text = 'Assignments';
+                          if (titleController.text.isEmpty) titleController.text = 'Assignment_1.pdf';
+                        });
+                      },
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 16),
                 TextField(
                   controller: titleController,
