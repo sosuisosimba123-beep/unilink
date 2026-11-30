@@ -4,6 +4,7 @@ import '../theme.dart';
 import '../models/schedule_model.dart';
 import '../services/pocketbase_repository.dart';
 import '../services/pocketbase_service.dart';
+import '../utils/date_helper.dart';
 
 class ScheduleScreen extends StatefulWidget {
   const ScheduleScreen({super.key});
@@ -29,6 +30,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   @override
   Widget build(BuildContext context) {
     final userGroup = pocketBaseService.currentUserModel?.groupCode ?? 'All Groups';
+    final todayDay = DateHelper.getTodayDayOfWeek();
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24.0),
@@ -44,7 +46,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'MOSHI COOPERATIVE UNIVERSITY (MoCU) • GROUP: $userGroup',
+                      'MOSHI COOPERATIVE UNIVERSITY (MoCU) • TODAY: ${todayDay.toUpperCase()}',
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
                             color: AppColors.onSurfaceVariant,
                             letterSpacing: 1.1,
@@ -55,7 +57,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Your Live Timetable',
+                      "Today's Timetable",
                       style: Theme.of(context).textTheme.headlineMedium?.copyWith(
                             color: AppColors.primary,
                             fontWeight: FontWeight.bold,
@@ -64,6 +66,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                   ],
                 ),
               ),
+              const SizedBox(width: 8),
               IconButton(
                 onPressed: () {
                   setState(() {
@@ -75,7 +78,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 40),
+          const SizedBox(height: 24),
           FutureBuilder<List<ScheduleModel>>(
             future: _schedulesFuture,
             builder: (context, snapshot) {
@@ -86,18 +89,22 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                 return Center(child: Text('Error loading schedules: ${snapshot.error}'));
               }
               final schedules = snapshot.data ?? [];
-              if (schedules.isEmpty) {
+              
+              // Filter strictly for today's day of week
+              final todaySchedules = schedules.where((s) => s.dayOfWeek.toLowerCase() == todayDay.toLowerCase()).toList();
+
+              if (todaySchedules.isEmpty) {
                 return Center(
                   child: Padding(
                     padding: const EdgeInsets.all(32.0),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.event_busy, size: 48, color: AppColors.onSurfaceVariant),
+                        const Icon(Icons.event_available, size: 48, color: Colors.green),
                         const SizedBox(height: 16),
-                        Text('No schedules found for group "$userGroup".'),
+                        Text('No classes scheduled for today ($todayDay). Enjoy your free time!'),
                         const SizedBox(height: 8),
-                        const Text('Ask your admin to import the MoCU timetable JSON in the Admin Portal.'),
+                        Text('Group: $userGroup', style: const TextStyle(color: AppColors.onSurfaceVariant, fontSize: 12)),
                       ],
                     ),
                   ),
@@ -119,7 +126,8 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                           child: Container(color: AppColors.outlineVariant),
                         ),
                         Column(
-                          children: schedules.map((schedule) {
+                          children: todaySchedules.map((schedule) {
+                            final hasEnded = DateHelper.hasClassEnded(schedule.endTime);
                             return _buildScheduleItem(
                               context,
                               schedule.startTime.isNotEmpty ? schedule.startTime : '09:00',
@@ -128,6 +136,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                               schedule.courseName.isNotEmpty ? schedule.courseName : 'Course Name',
                               schedule.venue.isNotEmpty ? schedule.venue : 'Campus',
                               schedule.instructor.isNotEmpty ? schedule.instructor : 'Instructor',
+                              hasEnded,
                             );
                           }).toList(),
                         ),
@@ -166,6 +175,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     String title,
     String location,
     String instructor,
+    bool hasEnded,
   ) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 24.0),
@@ -181,13 +191,14 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                   time,
                   style: Theme.of(context).textTheme.labelLarge?.copyWith(
                         fontWeight: FontWeight.bold,
-                        color: AppColors.onSurfaceVariant,
+                        color: hasEnded ? AppColors.onSurfaceVariant.withOpacity(0.5) : AppColors.onSurfaceVariant,
+                        decoration: hasEnded ? TextDecoration.lineThrough : null,
                       ),
                 ),
                 Text(
                   ampm,
                   style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: AppColors.onSurfaceVariant.withOpacity(0.6),
+                        color: AppColors.onSurfaceVariant.withOpacity(0.4),
                       ),
                 ),
               ],
@@ -198,20 +209,30 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
             child: Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: AppColors.surfaceContainerLow,
+                color: hasEnded ? AppColors.surfaceContainerLow.withOpacity(0.6) : AppColors.surfaceContainerLow,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.outlineVariant),
+                border: Border.all(color: hasEnded ? Colors.grey.shade400 : AppColors.outlineVariant),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (hasEnded)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade200,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Text('COMPLETED (TIME PASSED)', style: TextStyle(color: Colors.grey, fontSize: 9, fontWeight: FontWeight.bold)),
+                    ),
                   Row(
                     children: [
                       Container(
                         width: 4,
                         height: 24,
                         decoration: BoxDecoration(
-                          color: AppColors.primary,
+                          color: hasEnded ? Colors.grey : AppColors.primary,
                           borderRadius: BorderRadius.circular(2),
                         ),
                       ),
@@ -226,7 +247,10 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                                 Expanded(
                                   child: Text(
                                     code,
-                                    style: Theme.of(context).textTheme.labelLarge?.copyWith(color: AppColors.onSurfaceVariant),
+                                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                                          color: hasEnded ? AppColors.onSurfaceVariant.withOpacity(0.5) : AppColors.onSurfaceVariant,
+                                          decoration: hasEnded ? TextDecoration.lineThrough : null,
+                                        ),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
@@ -263,7 +287,9 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                             Text(
                               title,
                               style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                                    color: AppColors.primary,
+                                    color: hasEnded ? AppColors.onSurfaceVariant.withOpacity(0.6) : AppColors.primary,
+                                    decoration: hasEnded ? TextDecoration.lineThrough : null,
+                                    decorationColor: Colors.grey,
                                   ),
                             ),
                           ],
@@ -336,20 +362,22 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
-        color: AppColors.primaryContainer,
+        color: AppColors.surfaceContainerLowest,
         borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.outlineVariant),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.school, color: AppColors.onPrimaryContainer, size: 32),
-          const SizedBox(height: 12),
-          Text('Exam Period', style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: Colors.white)),
-          const SizedBox(height: 8),
-          Text(
-            'Mid-term examinations synchronization active.',
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white.withOpacity(0.8)),
+          Row(
+            children: [
+              const Icon(Icons.assignment, color: AppColors.secondary),
+              const SizedBox(width: 12),
+              Text('Exam Eligibility', style: Theme.of(context).textTheme.titleLarge?.copyWith(color: AppColors.primary)),
+            ],
           ),
+          const SizedBox(height: 12),
+          Text('Maintain at least 75% attendance across all registered courses to qualify for semester examinations.', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppColors.onSurfaceVariant)),
         ],
       ),
     );
@@ -359,27 +387,22 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
-        color: AppColors.surfaceContainerLow,
+        color: AppColors.surfaceContainerLowest,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.outlineVariant),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: const BoxDecoration(color: AppColors.surfaceContainerLowest, shape: BoxShape.circle),
-            child: const Icon(Icons.emergency_share, color: AppColors.secondaryContainer),
+          Row(
+            children: [
+              const Icon(Icons.help_outline, color: AppColors.secondary),
+              const SizedBox(width: 12),
+              Text('Academic Support', style: Theme.of(context).textTheme.titleLarge?.copyWith(color: AppColors.primary)),
+            ],
           ),
-          const SizedBox(width: 16),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Support Desk', style: Theme.of(context).textTheme.titleLarge?.copyWith(color: AppColors.primary)),
-                Text('Available 24/7 for technical help.', style: Theme.of(context).textTheme.labelMedium?.copyWith(color: AppColors.onSurfaceVariant)),
-              ],
-            ),
-          ),
+          const SizedBox(height: 12),
+          Text('Contact your department coordinator or IT support for timetable discrepancies.', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppColors.onSurfaceVariant)),
         ],
       ),
     );
