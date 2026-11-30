@@ -91,16 +91,33 @@ class PocketBaseRepository {
     }
   }
 
-  // 4. Fetch schedules for a specific lecturer using intelligent fuzzy name matching
-  Future<List<ScheduleModel>> getLecturerSchedules(String lecturerName) async {
+  // 4. Fetch schedules for a specific lecturer using user relation or intelligent fuzzy name matching
+  Future<List<ScheduleModel>> getLecturerSchedules(String lecturerName, {String? lecturerUserId}) async {
     try {
+      String filter = '';
+      if (lecturerUserId != null && lecturerUserId.isNotEmpty) {
+        filter = 'user = "$lecturerUserId"';
+      }
+
       final records = await pb.collection('schedules').getList(
         page: 1,
         perPage: 500,
         sort: 'start_time',
+        filter: filter,
       );
 
-      final allSchedules = records.items.map((r) => ScheduleModel.fromJson(r.toJson())).toList();
+      final schedules = records.items.map((r) => ScheduleModel.fromJson(r.toJson())).toList();
+      if (schedules.isNotEmpty) {
+        return schedules;
+      }
+
+      // Fallback to fuzzy name matching if user relation wasn't linked yet
+      final allRecords = await pb.collection('schedules').getList(
+        page: 1,
+        perPage: 500,
+        sort: 'start_time',
+      );
+      final allSchedules = allRecords.items.map((r) => ScheduleModel.fromJson(r.toJson())).toList();
       return allSchedules.where((s) => NameMatcher.matches(s.instructor, lecturerName)).toList();
     } catch (e) {
       return [];

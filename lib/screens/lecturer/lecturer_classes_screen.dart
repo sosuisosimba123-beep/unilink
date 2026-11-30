@@ -29,7 +29,8 @@ class _LecturerClassesScreenState extends State<LecturerClassesScreen> {
 
   void _loadSchedules() {
     final lecturerName = pocketBaseService.currentUserModel?.name ?? 'Dr. Bakari';
-    _lecturerSchedulesFuture = pbRepository.getLecturerSchedules(lecturerName);
+    final lecturerUserId = pocketBaseService.currentUserRecord?.id;
+    _lecturerSchedulesFuture = pbRepository.getLecturerSchedules(lecturerName, lecturerUserId: lecturerUserId);
   }
 
   Future<void> _checkAutomaticGpsPresence() async {
@@ -314,25 +315,28 @@ class _LecturerClassesScreenState extends State<LecturerClassesScreen> {
               if (snapshot.connectionState == ConnectionState.waiting) {
                 return const Center(child: CircularProgressIndicator());
               }
+              final todayDay = DateHelper.getTodayDayOfWeek().trim().toLowerCase();
               final sessions = snapshot.data ?? [];
-              if (sessions.isEmpty) {
+              final todaySessions = sessions.where((s) => s.dayOfWeek.trim().toLowerCase() == todayDay).toList();
+
+              if (todaySessions.isEmpty) {
                 return Container(
                   padding: const EdgeInsets.all(24),
                   decoration: BoxDecoration(
                     color: AppColors.surfaceContainerLow,
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Text('No assigned teaching sessions found. Import master timetable JSON in the Admin Portal.'),
+                  child: Text('No teaching sessions scheduled for today ($todayDay).'),
                 );
               }
 
               return ListView.separated(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                itemCount: sessions.length,
+                itemCount: todaySessions.length,
                 separatorBuilder: (_, __) => const SizedBox(height: 12),
                 itemBuilder: (context, index) {
-                  final session = sessions[index];
+                  final session = todaySessions[index];
                   return _buildSessionCard(session: session);
                 },
               );
