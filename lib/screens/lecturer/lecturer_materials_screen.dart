@@ -57,33 +57,27 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
     }
 
     final titleController = TextEditingController();
-    String section = 'Week 1-2';
+    final sectionController = TextEditingController(text: 'Lecture Notes');
 
     showDialog(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setStateDialog) => AlertDialog(
-          title: Text('Publish Material for ${_selectedCourse!.getStringValue('course_code')}'),
+          title: Text('Add File/Folder to ${_selectedCourse!.getStringValue('course_code')}'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Share lecture notes, slides, or lab tutorials.'),
+              const Text('Store course files inside organized sections/folders in PocketBase.'),
               const SizedBox(height: 16),
               TextField(
                 controller: titleController,
-                decoration: const InputDecoration(labelText: 'Material Title (e.g. Lecture 1 Notes.pdf)'),
+                decoration: const InputDecoration(labelText: 'File / Material Title (e.g. Chapter 1 Slides.pdf)'),
               ),
               const SizedBox(height: 16),
-              DropdownButtonFormField<String>(
-                value: section,
-                items: ['Week 1-2', 'Week 3-4', 'Week 5-6', 'Week 7-8', 'Assignments']
-                    .map((s) => DropdownMenuItem(value: s, child: Text(s)))
-                    .toList(),
-                onChanged: (val) {
-                  if (val != null) setStateDialog(() => section = val);
-                },
-                decoration: const InputDecoration(labelText: 'Curriculum Section'),
+              TextField(
+                controller: sectionController,
+                decoration: const InputDecoration(labelText: 'Section / Folder Name (e.g. Week 1-2, Assignments, Lecture Notes)'),
               ),
             ],
           ),
@@ -91,12 +85,13 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
             TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
             ElevatedButton(
               onPressed: () async {
+                if (titleController.text.trim().isEmpty) return;
                 try {
                   final uploaderId = pocketBaseService.currentUserRecord?.id ?? '';
                   await pocketBaseService.pb.collection('course_materials').create(body: {
                     'course': _selectedCourse!.id,
-                    'title': titleController.text,
-                    'section': section,
+                    'title': titleController.text.trim(),
+                    'section': sectionController.text.trim().isNotEmpty ? sectionController.text.trim() : 'General',
                     'is_visible': true,
                     'uploader': uploaderId,
                   });
@@ -106,7 +101,7 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                     _loadMaterials();
                   });
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Course material published successfully to PocketBase!')),
+                    const SnackBar(content: Text('Course material file & folder stored successfully in PocketBase!')),
                   );
                 } catch (e) {
                   if (!mounted) return;
@@ -115,7 +110,7 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                   );
                 }
               },
-              child: const Text('Publish'),
+              child: const Text('Save to PocketBase'),
             ),
           ],
         ),
@@ -125,12 +120,14 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    bool isMobile = MediaQuery.of(context).size.width < 800;
+
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24.0),
+      padding: EdgeInsets.all(isMobile ? 12.0 : 24.0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 1. Active Course Repository (Dropdown powered by PocketBase courses collection)
+          // 1. Active Course Repository
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
@@ -141,7 +138,7 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('ACTIVE COURSE REPOSITORY (LIVE POCKETBASE)', style: TextStyle(color: AppColors.onSurfaceVariant, fontSize: 12, fontWeight: FontWeight.bold)),
+                const Text('ACTIVE COURSE REPOSITORY (LIVE POCKETBASE)', style: TextStyle(color: AppColors.onSurfaceVariant, fontSize: 11, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
                 FutureBuilder<List<RecordModel>>(
                   future: _coursesFuture,
@@ -162,7 +159,7 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                         final name = course.getStringValue('course_name');
                         return DropdownMenuItem(
                           value: course,
-                          child: Text('$code: $name', style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary)),
+                          child: Text('$code: $name', style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary), overflow: TextOverflow.ellipsis),
                         );
                       }).toList(),
                       onChanged: (val) {
@@ -186,18 +183,18 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text('Connected to MoCU course database', style: TextStyle(color: AppColors.onSurfaceVariant, fontSize: 13)),
-                      const Icon(Icons.cloud_done, color: AppColors.primary, size: 18),
+                      const Text('Connected to MoCU course database', style: TextStyle(color: AppColors.onSurfaceVariant, fontSize: 12)),
+                      const Icon(Icons.cloud_done, color: AppColors.primary, size: 16),
                     ],
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 20),
           // 2. Publish Material Card
           Container(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
               color: AppColors.surfaceContainerLowest,
               borderRadius: BorderRadius.circular(16),
@@ -213,14 +210,14 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Publish Material', style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: AppColors.primary, fontWeight: FontWeight.bold), maxLines: 1, overflow: TextOverflow.ellipsis),
+                          Text('Manage Files & Folders', style: Theme.of(context).textTheme.titleLarge?.copyWith(color: AppColors.primary, fontWeight: FontWeight.bold), maxLines: 1, overflow: TextOverflow.ellipsis),
                           const SizedBox(height: 4),
-                          const Text('Share lecture notes, slides, or lab tutorials.', style: TextStyle(color: AppColors.onSurfaceVariant, fontSize: 13), maxLines: 1, overflow: TextOverflow.ellipsis),
+                          const Text('Store notes, slides, and folders in PocketBase course_materials.', style: TextStyle(color: AppColors.onSurfaceVariant, fontSize: 11), maxLines: 1, overflow: TextOverflow.ellipsis),
                         ],
                       ),
                     ),
                     const SizedBox(width: 8),
-                    const CircleAvatar(backgroundColor: AppColors.primaryContainer, child: Icon(Icons.post_add, color: Colors.white)),
+                    const CircleAvatar(backgroundColor: AppColors.primaryContainer, child: Icon(Icons.folder_open, color: Colors.white, size: 20)),
                   ],
                 ),
                 const SizedBox(height: 16),
@@ -228,22 +225,22 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                   width: double.infinity,
                   child: ElevatedButton.icon(
                     onPressed: _showUploadDialog,
-                    icon: const Icon(Icons.add_circle),
-                    label: const Text('Upload New Material'),
+                    icon: const Icon(Icons.create_new_folder, size: 18),
+                    label: const Text('Add File / Section Folder'),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.primaryContainer,
                       foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      padding: const EdgeInsets.symmetric(vertical: 12),
                     ),
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 32),
-          Text('Organized Curricula (Live Course Materials)', style: Theme.of(context).textTheme.titleLarge?.copyWith(color: AppColors.primary)),
-          const SizedBox(height: 16),
-          // 3. Active Curricular / Materials List sourced from PocketBase
+          const SizedBox(height: 24),
+          Text('Organized Folders & Files (PocketBase)', style: Theme.of(context).textTheme.titleLarge?.copyWith(color: AppColors.primary, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 12),
+          // 3. Materials grouped by Section (Folder)
           FutureBuilder<List<RecordModel>>(
             future: _materialsFuture,
             builder: (context, snapshot) {
@@ -258,47 +255,90 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                     color: AppColors.surfaceContainerLow,
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Text('No materials published yet for this course. Click "Upload New Material" above to add notes or slides.'),
+                  child: const Text('No files or folders published yet for this course. Click "Add File / Section Folder" above.'),
                 );
+              }
+
+              // Group by section (folder)
+              Map<String, List<RecordModel>> groupedBySection = {};
+              for (var mat in materials) {
+                final sec = mat.getStringValue('section').isNotEmpty ? mat.getStringValue('section') : 'General';
+                groupedBySection.putIfAbsent(sec, () => []).add(mat);
               }
 
               return ListView.separated(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                itemCount: materials.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 12),
+                itemCount: groupedBySection.keys.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 14),
                 itemBuilder: (context, index) {
-                  final mat = materials[index];
-                  final title = mat.getStringValue('title');
-                  final section = mat.getStringValue('section');
-                  final isVisible = mat.getBoolValue('is_visible');
-                  final created = mat.getStringValue('created').substring(0, 10);
+                  final sectionName = groupedBySection.keys.elementAt(index);
+                  final sectionFiles = groupedBySection[sectionName]!;
 
                   return Container(
+                    padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
                       color: AppColors.surfaceContainerLowest,
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(16),
                       border: Border.all(color: AppColors.outlineVariant),
                     ),
-                    child: ListTile(
-                      leading: const Icon(Icons.picture_as_pdf, color: AppColors.primary),
-                      title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
-                      subtitle: Text('Section: $section • Uploaded: $created'),
-                      trailing: Switch(
-                        value: isVisible,
-                        onChanged: (val) async {
-                          await pocketBaseService.pb.collection('course_materials').update(mat.id, body: {
-                            'is_visible': val,
-                          });
-                          if (!mounted) return;
-                          setState(() {
-                            _loadMaterials();
-                          });
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(val ? 'Material is now visible to students' : 'Material hidden (Draft mode)')),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(Icons.folder, color: AppColors.secondary, size: 20),
+                            const SizedBox(width: 8),
+                            Text('Folder: $sectionName', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppColors.primary)),
+                            const Spacer(),
+                            Text('${sectionFiles.length} files', style: const TextStyle(color: AppColors.onSurfaceVariant, fontSize: 11)),
+                          ],
+                        ),
+                        const Divider(height: 20),
+                        ...sectionFiles.map((mat) {
+                          final title = mat.getStringValue('title');
+                          final isVisible = mat.getBoolValue('is_visible');
+                          final created = mat.getStringValue('created').substring(0, 10);
+
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 8.0),
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: AppColors.surfaceContainerLow,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: ListTile(
+                                dense: true,
+                                leading: const Icon(Icons.insert_drive_file, color: AppColors.primary, size: 18),
+                                title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                                subtitle: Text('Added: $created', style: const TextStyle(fontSize: 10)),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(isVisible ? 'Visible' : 'Hidden', style: TextStyle(fontSize: 10, color: isVisible ? Colors.green : Colors.orange, fontWeight: FontWeight.bold)),
+                                    const SizedBox(width: 8),
+                                    Switch(
+                                      value: isVisible,
+                                      onChanged: (val) async {
+                                        await pocketBaseService.pb.collection('course_materials').update(mat.id, body: {
+                                          'is_visible': val,
+                                        });
+                                        if (!mounted) return;
+                                        setState(() {
+                                          _loadMaterials();
+                                        });
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(content: Text(val ? 'File visible to students' : 'File hidden')),
+                                        );
+                                      },
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
                           );
-                        },
-                      ),
+                        }).toList(),
+                      ],
                     ),
                   );
                 },
