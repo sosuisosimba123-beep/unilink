@@ -102,7 +102,7 @@ class PocketBaseRepository {
     }
   }
 
-  // 6. Bulk import MoCU master timetable JSON into PocketBase schedules & auto-provision lecturers, venues, programmes, & courses (Chunked batch execution with rate-limit protection)
+  // 6. Bulk import MoCU master timetable JSON into PocketBase schedules & auto-provision lecturers (with 'user' relation link), venues, programmes, & courses
   Future<int> importMasterTimetable(List<Map<String, dynamic>> timetableJson) async {
     int importedCount = 0;
     Set<String> uniqueInstructors = {};
@@ -110,6 +110,159 @@ class PocketBaseRepository {
     Set<String> uniqueProgrammes = {};
 
     try {
+      // 1. Fetch existing records into memory cache to eliminate repetitive DB queries
+      final existingCourses = await pb.collection('courses').getList(perPage: 500);
+      final existingCourseCodes = existingCourses.items.map((c) => c.getStringValue('course_code')).toSet();
+
+      final existingVenues = await pb.collection('venues').getList(perPage: 500);
+      final existingVenueNames = existingVenues.items.map((v) => v.getStringValue('venue_name')).toSet();
+
+      final existingProgrammes = await pb.collection('programmes').getList(perPage: 500);
+      final existingProgCodes = existingProgrammes.items.map((p) => p.getStringValue('code')).toSet();
+
+      final existingLecturers = await pb.collection('users').getList(filter: 'role = "lecturer"', perPage: 500);
+      Map<String, String> lecturerNameToId = {};
+      for (var l in existingLecturers.items) {
+        final name = l.getStringValue('name').trim().toLowerCase();
+        if (name.isNotEmpty) {
+          lecturerNameToId[name] = l.id;
+        }
+      }
+
+      // 2. Extract unique instructors and venues first
+      for (var item in timetableJson) {
+        final instructor = item['instructor']?.toString().trim();
+        if (instructor != null && instructor.isNotEmpty) {
+          uniqueInstructors.add(instructor);
+        }
+        final venue = item['venue']?.toString().trim();
+        if (venue != null && venue.isNotEmpty) {
+          uniqueVenues.add(venue);
+        }
+      }
+
+      List<Future Function()> tasks = [];
+
+      // Auto-provision lecturers first so we capture their user IDs for the 'user' relation field
+      for (var lecturerName in uniqueInstructors) {
+        final key = lecturerName.toLowerCase();
+        if (!lecturerNameToId.containsKey(key)) {
+          final slug = lecturerName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+          tasks.add(() async {
+            try {
+              final createdUser = await pb.collection('users').create(body: {
+                'email': 'lecturer_$slug@mocu.ac.tz',
+                'password': 'mocu12345password',
+                'passwordConfirm': 'mocu12345password',
+                'name': lecturerName,
+                'role': 'lecturer',
+                'registration_number': 'N/A',
+                'is_on_campus': true,
+                'latitude': -3.3456,
+                'longitude': 37.3312,
+              });
+              lecturerNameToId[key] = createdUser.id;
+            } catch (e) {
+              print('Error creating lecturer $lecturerName: $e');
+            }
+          });
+        }
+      }
+
+      if (tasks.isNotEmpty) {
+        await Future.wait(tasks.map((t) => t()));
+        tasks.clear();
+      }
+
+      // 3. Queue schedule items with 'user' relation field linked to lecturer ID
+      Set<String> uniqueProgrammesSet = {};
+      for (var item in timetableJson) {
+        final instructor = item['instructor']?.toString().trim() ?? '';
+        final lecturerId = lecturerNameToId[instructor.toLowerCase()] ?? '';
+
+        final scheduleBody = Map<String, dynamic>.from(item);
+        if (lecturerId.isNotEmpty) {
+          scheduleBody['user'] = lecturerId; // Link schedule to user relation
+        }
+
+        tasks.add(() => pb.collection('schedules').create(body: scheduleBody));
+        importedCount++;
+
+        final groupCode = item['group_code']?.toString().trim() ?? '';
+        final courseCode = item['course_code']?.toString().trim() ?? '';
+        final courseName = item['course_name']?.toString().trim() ?? '';
+
+        if (groupCode.isNotEmpty) {
+          final parts = groupCode.split(RegExp(r'\s+'));
+          final progCode = parts.first;
+          uniqueProgrammesSet.add(progCode);
+
+          int year = 1;
+          if (groupCode.contains('II') || groupCode.contains('2')) {
+            year = 2;
+          } else if (groupCode.contains('III') || groupCode.contains('3')) {
+            year = 3;
+          } else if (groupCode.contains('IV') || groupCode.contains('4')) {
+            year = 4;
+          }
+
+          if (courseCode.isNotEmpty && !existingCourseCodes.contains(courseCode)) {
+            existingCourseCodes.add(courseCode);
+            tasks.add(() => pb.collection('courses').create(body: {
+              'course_code': courseCode,
+              'course_name': courseName.isNotEmpty ? courseName : courseCode,
+              'programme_code': progCode,
+              'year': year,
+            }));
+          }
+        }
+      }
+
+      // Queue programmes
+      for (var progCode in uniqueProgrammesSet) {
+        if (!existingProgCodes.contains(progCode)) {
+          existingProgCodes.add(progCode);
+          tasks.add(() => pb.collection('programmes').create(body: {
+            'code': progCode,
+            'name': '$progCode Degree Programme',
+            'years': 3,
+          }));
+        }
+      }
+
+      // Queue venues
+      for (var venueName in uniqueVenues) {
+        if (!existingVenueNames.contains(venueName)) {
+          existingVenueNames.add(venueName);
+          tasks.add(() => pb.collection('venues').create(body: {
+            'venue_name': venueName,
+            'building': 'MoCU Main Campus',
+            'capacity': 100,
+            'venue_type': 'theatre',
+            'status': 'available',
+          }));
+        }
+      }
+
+      // 4. Execute all schedule, course, programme, and venue creation tasks in chunks of 10 with 50ms pauses
+      const int chunkSize = 10;
+      for (var i = 0; i < tasks.length; i += chunkSize) {
+        final end = i + chunkSize < tasks.length ? i + chunkSize : tasks.length;
+        final chunk = tasks.sublist(i, end);
+        try {
+          await Future.wait(chunk.map((task) => task()));
+        } catch (e) {
+          print('Error in chunk $i: $e');
+        }
+        await Future.delayed(const Duration(milliseconds: 50));
+      }
+    } catch (e) {
+      print('Error during timetable import: $e');
+      rethrow;
+    }
+
+    return importedCount;
+  }
       // 1. Fetch existing records into memory cache to eliminate repetitive DB queries
       final existingCourses = await pb.collection('courses').getList(perPage: 500);
       final existingCourseCodes = existingCourses.items.map((c) => c.getStringValue('course_code')).toSet();
