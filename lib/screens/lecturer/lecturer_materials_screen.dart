@@ -66,13 +66,31 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setStateDialog) => AlertDialog(
-          title: Text('Upload File / Folder to ${_selectedCourse!.getStringValue('course_code')}'),
+          title: Text('Publish Material to ${_selectedCourse!.getStringValue('course_code')}'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Select a file from your device and organize it into a section folder.'),
+                const Text('Publish lecture notes, slides, or lab folders to PocketBase.'),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: titleController,
+                  decoration: const InputDecoration(
+                    labelText: 'Material Title / Filename',
+                    hintText: 'e.g. Chapter_1_Introduction.pdf',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: sectionController,
+                  decoration: const InputDecoration(
+                    labelText: 'Section / Folder Name',
+                    hintText: 'e.g. Week 1-2, Assignments, Lecture Notes',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
                 const SizedBox(height: 16),
                 OutlinedButton.icon(
                   onPressed: () async {
@@ -88,49 +106,27 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                             titleController.text = pickedFile!.name;
                           }
                         });
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('File attached: ${pickedFile!.name}')),
+                          );
+                        }
                       }
                     } catch (e) {
-                      // Graceful fallback for platform plugin initialization errors
                       if (mounted) {
-                        showDialog(
-                          context: context,
-                          builder: (context) => AlertDialog(
-                            title: const Text('Enter File Title'),
-                            content: TextField(
-                              controller: titleController,
-                              decoration: const InputDecoration(labelText: 'File Name (e.g. Chapter_1_Notes.pdf)'),
-                            ),
-                            actions: [
-                              ElevatedButton(
-                                onPressed: () {
-                                  setStateDialog(() {});
-                                  Navigator.pop(context);
-                                },
-                                child: const Text('OK'),
-                              ),
-                            ],
-                          ),
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('File picker unavailable on this emulator. You can type the filename above directly!')),
                         );
                       }
                     }
                   },
                   icon: const Icon(Icons.attach_file),
-                  label: Text(pickedFile != null ? 'Selected: ${pickedFile!.name}' : 'Choose File from Device...'),
+                  label: Text(pickedFile != null ? 'Attached: ${pickedFile!.name}' : 'Optional: Attach Device File'),
                 ),
                 if (pickedFile != null) ...[
-                  const SizedBox(height: 8),
-                  Text('Size: ${(pickedFile!.size / 1024).toStringAsFixed(1)} KB', style: const TextStyle(fontSize: 11, color: AppColors.onSurfaceVariant)),
+                  const SizedBox(height: 6),
+                  Text('Size: ${(pickedFile!.size / 1024).toStringAsFixed(1)} KB', style: const TextStyle(fontSize: 11, color: Colors.green)),
                 ],
-                const SizedBox(height: 16),
-                TextField(
-                  controller: titleController,
-                  decoration: const InputDecoration(labelText: 'Material Title'),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: sectionController,
-                  decoration: const InputDecoration(labelText: 'Section / Folder Name (e.g. Week 1-2, Assignments, Lecture Notes)'),
-                ),
               ],
             ),
           ),
@@ -170,16 +166,16 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                     _loadMaterials();
                   });
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('File & folder uploaded successfully to PocketBase!')),
+                    const SnackBar(content: Text('Material published successfully to PocketBase!')),
                   );
                 } catch (e) {
                   if (!mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Error uploading file: $e')),
+                    SnackBar(content: Text('Error uploading material: $e')),
                   );
                 }
               },
-              child: const Text('Upload to PocketBase'),
+              child: const Text('Publish Material'),
             ),
           ],
         ),
@@ -281,7 +277,7 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                         children: [
                           Text('Manage Files & Folders', style: Theme.of(context).textTheme.titleLarge?.copyWith(color: AppColors.primary, fontWeight: FontWeight.bold), maxLines: 1, overflow: TextOverflow.ellipsis),
                           const SizedBox(height: 4),
-                          const Text('Upload notes, slides, and organize into folders.', style: TextStyle(color: AppColors.onSurfaceVariant, fontSize: 11), maxLines: 1, overflow: TextOverflow.ellipsis),
+                          const Text('Publish notes, slides, and organize into folders.', style: TextStyle(color: AppColors.onSurfaceVariant, fontSize: 11), maxLines: 1, overflow: TextOverflow.ellipsis),
                         ],
                       ),
                     ),
@@ -295,7 +291,7 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                   child: ElevatedButton.icon(
                     onPressed: _showUploadDialog,
                     icon: const Icon(Icons.cloud_upload, size: 18),
-                    label: const Text('Upload File & Section Folder'),
+                    label: const Text('Publish File & Section Folder'),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.primaryContainer,
                       foregroundColor: Colors.white,
@@ -324,7 +320,7 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                     color: AppColors.surfaceContainerLow,
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Text('No files or folders published yet for this course. Click "Upload File & Section Folder" above.'),
+                  child: const Text('No files or folders published yet for this course. Click "Publish File & Section Folder" above.'),
                 );
               }
 
