@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:pocketbase/pocketbase.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:http/http.dart' as http;
 import '../../theme.dart';
 import '../../services/pocketbase_service.dart';
@@ -72,7 +73,7 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Publish lecture notes, slides, or lab folders to PocketBase.'),
+                const Text('Request device file access and upload lecture notes or slides to PocketBase for students.'),
                 const SizedBox(height: 16),
                 TextField(
                   controller: titleController,
@@ -95,33 +96,46 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                 OutlinedButton.icon(
                   onPressed: () async {
                     try {
-                      final result = await FilePicker.platform.pickFiles(
-                        withData: true,
-                        allowMultiple: false,
-                      );
-                      if (result != null && result.files.isNotEmpty) {
-                        setStateDialog(() {
-                          pickedFile = result.files.first;
-                          if (titleController.text.isEmpty) {
-                            titleController.text = pickedFile!.name;
+                      // Request storage / media permissions explicitly
+                      final status = await Permission.storage.request();
+                      final photosStatus = await Permission.photos.request();
+                      final mediaStatus = await Permission.mediaLibrary.request();
+
+                      if (status.isGranted || photosStatus.isGranted || mediaStatus.isGranted || await Permission.storage.isGranted) {
+                        final result = await FilePicker.platform.pickFiles(
+                          withData: true,
+                          allowMultiple: false,
+                        );
+                        if (result != null && result.files.isNotEmpty) {
+                          setStateDialog(() {
+                            pickedFile = result.files.first;
+                            if (titleController.text.isEmpty) {
+                              titleController.text = pickedFile!.name;
+                            }
+                          });
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('File attached: ${pickedFile!.name}')),
+                            );
                           }
-                        });
+                        }
+                      } else {
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('File attached: ${pickedFile!.name}')),
+                            const SnackBar(content: Text('Device file access permission was denied. Please allow storage access in settings.')),
                           );
                         }
                       }
                     } catch (e) {
                       if (mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(content: Text('File picker unavailable on this emulator. You can type the filename above directly!')),
+                          SnackBar(content: Text('File picker error: $e')),
                         );
                       }
                     }
                   },
-                  icon: const Icon(Icons.attach_file),
-                  label: Text(pickedFile != null ? 'Attached: ${pickedFile!.name}' : 'Optional: Attach Device File'),
+                  icon: const Icon(Icons.folder_shared),
+                  label: Text(pickedFile != null ? 'Attached: ${pickedFile!.name}' : 'Select File from Device (Request Permission)'),
                 ),
                 if (pickedFile != null) ...[
                   const SizedBox(height: 6),
@@ -277,7 +291,7 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                         children: [
                           Text('Manage Files & Folders', style: Theme.of(context).textTheme.titleLarge?.copyWith(color: AppColors.primary, fontWeight: FontWeight.bold), maxLines: 1, overflow: TextOverflow.ellipsis),
                           const SizedBox(height: 4),
-                          const Text('Publish notes, slides, and organize into folders.', style: TextStyle(color: AppColors.onSurfaceVariant, fontSize: 11), maxLines: 1, overflow: TextOverflow.ellipsis),
+                          const Text('Upload notes, slides, and organize into folders.', style: TextStyle(color: AppColors.onSurfaceVariant, fontSize: 11), maxLines: 1, overflow: TextOverflow.ellipsis),
                         ],
                       ),
                     ),
@@ -291,7 +305,7 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                   child: ElevatedButton.icon(
                     onPressed: _showUploadDialog,
                     icon: const Icon(Icons.cloud_upload, size: 18),
-                    label: const Text('Publish File & Section Folder'),
+                    label: const Text('Upload File & Section Folder'),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.primaryContainer,
                       foregroundColor: Colors.white,
@@ -320,7 +334,7 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                     color: AppColors.surfaceContainerLow,
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Text('No files or folders published yet for this course. Click "Publish File & Section Folder" above.'),
+                  child: const Text('No files or folders published yet for this course. Click "Upload File & Section Folder" above.'),
                 );
               }
 
