@@ -127,6 +127,16 @@ class PocketBaseRepository {
     Set<String> uniqueProgrammes = {};
 
     try {
+      // 0. Clear previous schedules to ensure a clean master replacement
+      try {
+        final oldSchedules = await pb.collection('schedules').getList(perPage: 500);
+        for (var old in oldSchedules.items) {
+          await pb.collection('schedules').delete(old.id);
+        }
+      } catch (e) {
+        print('Error clearing old schedules: $e');
+      }
+
       // 1. Fetch existing records into memory cache to eliminate repetitive DB queries
       final existingCourses = await pb.collection('courses').getList(perPage: 500);
       final existingCourseCodes = existingCourses.items.map((c) => c.getStringValue('course_code')).toSet();
