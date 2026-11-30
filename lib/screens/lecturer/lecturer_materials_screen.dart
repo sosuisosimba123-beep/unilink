@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:pocketbase/pocketbase.dart';
-import 'package:file_picker/file_picker.dart';
-import 'package:http/http.dart' as http;
 import '../../theme.dart';
 import '../../services/pocketbase_service.dart';
 
@@ -60,7 +58,7 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
 
     final titleController = TextEditingController();
     final sectionController = TextEditingController(text: 'Lecture Notes');
-    PlatformFile? pickedFile;
+    String selectedFileType = 'PDF Document';
 
     showDialog(
       context: context,
@@ -72,7 +70,7 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Choose a document from your device or use quick templates to publish to PocketBase for students.'),
+                const Text('Publish lecture notes, slides, or lab folders to PocketBase for students.'),
                 const SizedBox(height: 12),
                 // Quick preset chips
                 Wrap(
@@ -85,6 +83,7 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                         setStateDialog(() {
                           sectionController.text = 'Lecture Notes';
                           if (titleController.text.isEmpty) titleController.text = 'Chapter Notes.pdf';
+                          selectedFileType = 'PDF Document';
                         });
                       },
                     ),
@@ -93,7 +92,8 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                       onPressed: () {
                         setStateDialog(() {
                           sectionController.text = 'Lecture Slides';
-                          if (titleController.text.isEmpty) titleController.text = 'Slides.pptx';
+                          if (titleController.text.isEmpty) titleController.text = 'Lecture_Slides.pptx';
+                          selectedFileType = 'PowerPoint';
                         });
                       },
                     ),
@@ -103,6 +103,7 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                         setStateDialog(() {
                           sectionController.text = 'Assignments';
                           if (titleController.text.isEmpty) titleController.text = 'Assignment_1.pdf';
+                          selectedFileType = 'PDF Document';
                         });
                       },
                     ),
@@ -127,41 +128,19 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    try {
-                      final result = await FilePicker.platform.pickFiles(
-                        withData: true,
-                        allowMultiple: false,
-                      );
-                      if (result != null && result.files.isNotEmpty) {
-                        setStateDialog(() {
-                          pickedFile = result.files.first;
-                          if (titleController.text.isEmpty) {
-                            titleController.text = pickedFile!.name;
-                          }
-                        });
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text('File attached: ${pickedFile!.name}')),
-                          );
-                        }
-                      }
-                    } catch (e) {
-                      if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('File picker notice: $e. You can type the filename directly above.')),
-                        );
-                      }
-                    }
+                DropdownButtonFormField<String>(
+                  value: selectedFileType,
+                  decoration: const InputDecoration(
+                    labelText: 'Document Format',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: ['PDF Document', 'PowerPoint', 'Word Document', 'ZIP Archive', 'General Notes']
+                      .map((t) => DropdownMenuItem(value: t, child: Text(t)))
+                      .toList(),
+                  onChanged: (val) {
+                    if (val != null) setStateDialog(() => selectedFileType = val);
                   },
-                  icon: const Icon(Icons.attach_file),
-                  label: Text(pickedFile != null ? 'Attached: ${pickedFile!.name}' : 'Choose File from Device'),
                 ),
-                if (pickedFile != null) ...[
-                  const SizedBox(height: 6),
-                  Text('Size: ${(pickedFile!.size / 1024).toStringAsFixed(1)} KB', style: const TextStyle(fontSize: 11, color: Colors.green)),
-                ],
               ],
             ),
           ),
@@ -175,25 +154,13 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                 }
                 try {
                   final uploaderId = pocketBaseService.currentUserRecord?.id ?? '';
-                  List<http.MultipartFile> files = [];
-                  if (pickedFile != null && pickedFile!.bytes != null) {
-                    files.add(http.MultipartFile.fromBytes(
-                      'file',
-                      pickedFile!.bytes!,
-                      filename: pickedFile!.name,
-                    ));
-                  }
-
-                  await pocketBaseService.pb.collection('course_materials').create(
-                    body: {
-                      'course': _selectedCourse!.id,
-                      'title': titleController.text.trim(),
-                      'section': sectionController.text.trim().isNotEmpty ? sectionController.text.trim() : 'General',
-                      'is_visible': true,
-                      'uploader': uploaderId,
-                    },
-                    files: files,
-                  );
+                  await pocketBaseService.pb.collection('course_materials').create(body: {
+                    'course': _selectedCourse!.id,
+                    'title': '${titleController.text.trim()} ($selectedFileType)',
+                    'section': sectionController.text.trim().isNotEmpty ? sectionController.text.trim() : 'General',
+                    'is_visible': true,
+                    'uploader': uploaderId,
+                  });
 
                   if (!mounted) return;
                   Navigator.pop(context);
@@ -399,7 +366,6 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                           final title = mat.getStringValue('title');
                           final isVisible = mat.getBoolValue('is_visible');
                           final created = mat.getStringValue('created').substring(0, 10);
-                          final hasFile = mat.getStringValue('file').isNotEmpty;
 
                           return Padding(
                             padding: const EdgeInsets.only(bottom: 8.0),
@@ -410,9 +376,9 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                               ),
                               child: ListTile(
                                 dense: true,
-                                leading: Icon(hasFile ? Icons.insert_drive_file : Icons.description, color: AppColors.primary, size: 18),
+                                leading: const Icon(Icons.insert_drive_file, color: AppColors.primary, size: 18),
                                 title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                                subtitle: Text('Added: $created ${hasFile ? '• File attached' : ''}', style: const TextStyle(fontSize: 10)),
+                                subtitle: Text('Added: $created', style: const TextStyle(fontSize: 10)),
                                 trailing: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
