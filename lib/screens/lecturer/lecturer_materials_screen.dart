@@ -90,9 +90,26 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                         });
                       }
                     } catch (e) {
+                      // Graceful fallback for platform plugin initialization errors
                       if (mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('File picker error: $e')),
+                        showDialog(
+                          context: context,
+                          builder: (context) => AlertDialog(
+                            title: const Text('Enter File Title'),
+                            content: TextField(
+                              controller: titleController,
+                              decoration: const InputDecoration(labelText: 'File Name (e.g. Chapter_1_Notes.pdf)'),
+                            ),
+                            actions: [
+                              ElevatedButton(
+                                onPressed: () {
+                                  setStateDialog(() {});
+                                  Navigator.pop(context);
+                                },
+                                child: const Text('OK'),
+                              ),
+                            ],
+                          ),
                         );
                       }
                     }
@@ -107,7 +124,7 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                 const SizedBox(height: 16),
                 TextField(
                   controller: titleController,
-                  decoration: const InputDecoration(labelText: 'Material Title (or Filename)'),
+                  decoration: const InputDecoration(labelText: 'Material Title'),
                 ),
                 const SizedBox(height: 16),
                 TextField(
