@@ -315,9 +315,18 @@ class _LecturerClassesScreenState extends State<LecturerClassesScreen> {
               if (snapshot.connectionState == ConnectionState.waiting) {
                 return const Center(child: CircularProgressIndicator());
               }
-              final todayDay = DateHelper.getTodayDayOfWeek().trim().toLowerCase();
               final sessions = snapshot.data ?? [];
-              final todaySessions = sessions.where((s) => s.dayOfWeek.trim().toLowerCase() == todayDay).toList();
+              final seenSigs = <String>{};
+              final uniqueSessions = <ScheduleModel>[];
+              for (var s in sessions) {
+                final sig = '${s.courseCode}_${s.startTime}_${s.dayOfWeek}';
+                if (!seenSigs.contains(sig)) {
+                  seenSigs.add(sig);
+                  uniqueSessions.add(s);
+                }
+              }
+              final todayDay = DateHelper.getTodayDayOfWeek().trim().toLowerCase();
+              final todaySessions = uniqueSessions.where((s) => s.dayOfWeek.trim().toLowerCase() == todayDay).toList();
 
               if (todaySessions.isEmpty) {
                 return Container(

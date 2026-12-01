@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:pocketbase/pocketbase.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:open_filex/open_filex.dart';
@@ -88,7 +89,7 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
       if (!mounted) return;
       setState(() => _isDownloading = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Material reference stored in PocketBase!')),
+        const SnackBar(content: Text('Material reference stored in PocketBase!')),
       );
     }
   }
@@ -101,21 +102,20 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
 
     final titleController = TextEditingController();
     final sectionController = TextEditingController(text: 'Lecture Notes');
-    String selectedFormat = 'PDF Document';
+    PlatformFile? pickedFile;
 
     showDialog(
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setStateDialog) => AlertDialog(
-          title: Text('Publish Material to ${_selectedCourse!.getStringValue('course_code')}'),
+          title: Text('Upload File & Folder to ${_selectedCourse!.getStringValue('course_code')}'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Publish lecture notes, slides, or lab folders to PocketBase for students.'),
+                const Text('Choose a file from your device or enter title to publish course materials for students.'),
                 const SizedBox(height: 12),
-                // Quick preset chips
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
@@ -126,7 +126,6 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                         setStateDialog(() {
                           sectionController.text = 'Lecture Notes';
                           if (titleController.text.isEmpty) titleController.text = 'Chapter Notes.pdf';
-                          selectedFormat = 'PDF Document';
                         });
                       },
                     ),
@@ -136,7 +135,6 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                         setStateDialog(() {
                           sectionController.text = 'Lecture Slides';
                           if (titleController.text.isEmpty) titleController.text = 'Lecture_Slides.pptx';
-                          selectedFormat = 'PowerPoint';
                         });
                       },
                     ),
@@ -146,7 +144,6 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                         setStateDialog(() {
                           sectionController.text = 'Assignments';
                           if (titleController.text.isEmpty) titleController.text = 'Assignment_1.pdf';
-                          selectedFormat = 'PDF Document';
                         });
                       },
                     ),
@@ -171,19 +168,41 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                DropdownButtonFormField<String>(
-                  value: selectedFormat,
-                  decoration: const InputDecoration(
-                    labelText: 'Document Format',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: ['PDF Document', 'PowerPoint', 'Word Document', 'ZIP Archive', 'General Notes']
-                      .map((t) => DropdownMenuItem(value: t, child: Text(t)))
-                      .toList(),
-                  onChanged: (val) {
-                    if (val != null) setStateDialog(() => selectedFormat = val);
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    try {
+                      final result = await FilePicker.platform.pickFiles(
+                        withData: true,
+                        allowMultiple: false,
+                      );
+                      if (result != null && result.files.isNotEmpty) {
+                        setStateDialog(() {
+                          pickedFile = result.files.first;
+                          if (titleController.text.isEmpty) {
+                            titleController.text = pickedFile!.name;
+                          }
+                        });
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('File attached: ${pickedFile!.name}')),
+                          );
+                        }
+                      }
+                    } catch (e) {
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('File picker notice: You can type the filename directly above.')),
+                        );
+                      }
+                    }
                   },
+                  icon: const Icon(Icons.attach_file),
+                  label: Text(pickedFile != null ? 'Attached: ${pickedFile!.name}' : 'Choose File from Device...'),
                 ),
+                if (pickedFile != null) ...[
+                  const SizedBox(height: 6),
+                  Text('Size: ${(pickedFile!.size / 1024).toStringAsFixed(1)} KB', style: const TextStyle(fontSize: 11, color: Colors.green)),
+                ],
               ],
             ),
           ),
@@ -197,13 +216,25 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                 }
                 try {
                   final uploaderId = pocketBaseService.currentUserRecord?.id ?? '';
-                  await pocketBaseService.pb.collection('course_materials').create(body: {
-                    'course': _selectedCourse!.id,
-                    'title': '${titleController.text.trim()} ($selectedFormat)',
-                    'section': sectionController.text.trim().isNotEmpty ? sectionController.text.trim() : 'General',
-                    'is_visible': true,
-                    'uploader': uploaderId,
-                  });
+                  List<http.MultipartFile> files = [];
+                  if (pickedFile != null && pickedFile!.bytes != null) {
+                    files.add(http.MultipartFile.fromBytes(
+                      'file',
+                      pickedFile!.bytes!,
+                      filename: pickedFile!.name,
+                    ));
+                  }
+
+                  await pocketBaseService.pb.collection('course_materials').create(
+                    body: {
+                      'course': _selectedCourse!.id,
+                      'title': titleController.text.trim(),
+                      'section': sectionController.text.trim().isNotEmpty ? sectionController.text.trim() : 'General',
+                      'is_visible': true,
+                      'uploader': uploaderId,
+                    },
+                    files: files,
+                  );
 
                   if (!mounted) return;
                   Navigator.pop(context);
@@ -211,12 +242,12 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                     _loadMaterials();
                   });
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Material published successfully to PocketBase!')),
+                    const SnackBar(content: Text('Material & file published successfully to PocketBase!')),
                   );
                 } catch (e) {
                   if (!mounted) return;
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Error publishing material: $e')),
+                    SnackBar(content: Text('Error uploading material: $e')),
                   );
                 }
               },
@@ -336,7 +367,7 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                   child: ElevatedButton.icon(
                     onPressed: _showUploadDialog,
                     icon: const Icon(Icons.cloud_upload, size: 18),
-                    label: const Text('Publish File & Section Folder'),
+                    label: const Text('Upload File & Section Folder'),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.primaryContainer,
                       foregroundColor: Colors.white,
@@ -370,7 +401,7 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                     color: AppColors.surfaceContainerLow,
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Text('No files or folders published yet for this course. Click "Publish File & Section Folder" above.'),
+                  child: const Text('No files or folders published yet for this course. Click "Upload File & Section Folder" above.'),
                 );
               }
 
@@ -425,12 +456,19 @@ class _LecturerMaterialsScreenState extends State<LecturerMaterialsScreen> {
                               ),
                               child: ListTile(
                                 dense: true,
-                                leading: const Icon(Icons.insert_drive_file, color: AppColors.primary, size: 18),
+                                leading: Icon(hasFile ? Icons.insert_drive_file : Icons.description, color: AppColors.primary, size: 18),
                                 title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                                subtitle: Text('Added: $created', style: const TextStyle(fontSize: 10)),
+                                subtitle: Text('Added: $created ${hasFile ? '• Tap to download & open' : ''}', style: const TextStyle(fontSize: 10)),
+                                onTap: hasFile ? () => _downloadAndOpenFile(mat) : null,
                                 trailing: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
+                                    if (hasFile)
+                                      IconButton(
+                                        icon: const Icon(Icons.download, color: AppColors.primary, size: 18),
+                                        onPressed: () => _downloadAndOpenFile(mat),
+                                        tooltip: 'Download & Open',
+                                      ),
                                     Text(isVisible ? 'Visible' : 'Hidden', style: TextStyle(fontSize: 10, color: isVisible ? Colors.green : Colors.orange, fontWeight: FontWeight.bold)),
                                     const SizedBox(width: 8),
                                     Switch(
