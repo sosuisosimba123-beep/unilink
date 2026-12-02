@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../../theme.dart';
 import '../../services/pocketbase_repository.dart';
+import '../../utils/timetable_html_parser.dart';
 
 class AdminScheduleScreen extends StatefulWidget {
   const AdminScheduleScreen({super.key});
@@ -39,8 +40,17 @@ class _AdminScheduleScreenState extends State<AdminScheduleScreen> {
   Future<void> _handleImport() async {
     setState(() => _isImporting = true);
     try {
-      final List<dynamic> decoded = jsonDecode(_jsonController.text);
-      final List<Map<String, dynamic>> list = decoded.map((e) => Map<String, dynamic>.from(e)).toList();
+      final text = _jsonController.text.trim();
+      List<Map<String, dynamic>> list = [];
+
+      if (text.startsWith('<')) {
+        // It's HTML format (like STUDENTS 1ST SEM_2ND DRAFT TIMETABLE.html)
+        list = TimetableHtmlParser.parseHtmlTimetable(text);
+      } else {
+        // JSON format
+        final List<dynamic> decoded = jsonDecode(text);
+        list = decoded.map((e) => Map<String, dynamic>.from(e)).toList();
+      }
       
       final count = await pbRepository.importMasterTimetable(list);
       if (!mounted) return;
@@ -50,7 +60,7 @@ class _AdminScheduleScreenState extends State<AdminScheduleScreen> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error parsing/importing JSON: $e')),
+        SnackBar(content: Text('Error parsing/importing timetable: $e')),
       );
     } finally {
       if (mounted) setState(() => _isImporting = false);
@@ -100,7 +110,7 @@ class _AdminScheduleScreenState extends State<AdminScheduleScreen> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'MoCU Timetable JSON Importer',
+                        'MoCU Timetable Importer (JSON or FET HTML Format)',
                         style: Theme.of(context).textTheme.titleMedium?.copyWith(color: AppColors.primary, fontWeight: FontWeight.bold),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -110,7 +120,7 @@ class _AdminScheduleScreenState extends State<AdminScheduleScreen> {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Paste your parsed MoCU timetable JSON array below and click Import. This updates sessions across student and lecturer views instantly.',
+                  'Paste either your MoCU timetable JSON array OR raw HTML file content (e.g. STUDENTS 1ST SEM_2ND DRAFT TIMETABLE.html) below and click Import.',
                   style: TextStyle(color: AppColors.onSurfaceVariant, fontSize: 13),
                 ),
                 const SizedBox(height: 16),
@@ -119,7 +129,7 @@ class _AdminScheduleScreenState extends State<AdminScheduleScreen> {
                   maxLines: 8,
                   decoration: const InputDecoration(
                     border: OutlineInputBorder(),
-                    hintText: 'Paste JSON array here...',
+                    hintText: 'Paste JSON array or raw HTML timetable here...',
                     filled: true,
                     fillColor: AppColors.surfaceContainerLow,
                   ),
