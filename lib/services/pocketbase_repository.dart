@@ -242,12 +242,15 @@ class PocketBaseRepository {
           uniqueProgrammesSet.add(progCode);
 
           int year = 1;
-          if (groupCode.contains('II') || groupCode.contains('2')) {
-            year = 2;
-          } else if (groupCode.contains('III') || groupCode.contains('3')) {
-            year = 3;
-          } else if (groupCode.contains('IV') || groupCode.contains('4')) {
+          final upperGroup = groupCode.toUpperCase();
+          if (upperGroup.contains(' IV') || upperGroup.contains(' 4') || upperGroup.contains('IV')) {
             year = 4;
+          } else if (upperGroup.contains(' III') || upperGroup.contains(' 3') || upperGroup.contains('III')) {
+            year = 3;
+          } else if (upperGroup.contains(' II') || upperGroup.contains(' 2') || upperGroup.contains('II')) {
+            year = 2;
+          } else {
+            year = 1;
           }
 
           if (courseCode.isNotEmpty && !existingCourseCodes.contains(courseCode)) {
@@ -262,14 +265,26 @@ class PocketBaseRepository {
         }
       }
 
-      // Queue programmes
+      // Queue programmes with accurate MoCU academic duration mapping
       for (var progCode in uniqueProgrammesSet) {
         if (!existingProgCodes.contains(progCode)) {
           existingProgCodes.add(progCode);
+          int progYears = 3;
+          final upperProg = progCode.toUpperCase();
+          if (upperProg.startsWith('D') || upperProg.startsWith('DB') || upperProg.startsWith('DC') || upperProg.startsWith('DH') || upperProg.startsWith('DL') || upperProg.startsWith('DM')) {
+            progYears = 2; // Diploma (2 years)
+          } else if (upperProg == 'CIT' || upperProg == 'CAF' || upperProg == 'CHRM' || upperProg == 'CL' || upperProg == 'CLIS' || upperProg == 'CMA' || upperProg == 'CMF' || upperProg == 'CQT') {
+            progYears = 1; // Certificate (1 year)
+          } else if (upperProg.startsWith('M') || upperProg.startsWith('PGD')) {
+            progYears = 2; // Masters / PGD (2 years)
+          } else if (upperProg == 'LL.B') {
+            progYears = 4; // Bachelor of Laws (4 years)
+          }
+
           tasks.add(() => pb.collection('programmes').create(body: {
             'code': progCode,
-            'name': '$progCode Degree Programme',
-            'years': 3,
+            'name': '$progCode Programme',
+            'years': progYears,
           }));
         }
       }
