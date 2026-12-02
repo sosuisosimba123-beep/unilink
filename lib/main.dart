@@ -6,6 +6,7 @@ import 'screens/schedule_screen.dart';
 import 'screens/campus_feed_screen.dart';
 import 'screens/lecturer/lecturer_classes_screen.dart';
 import 'screens/lecturer/lecturer_materials_screen.dart';
+import 'screens/student/student_materials_screen.dart';
 import 'screens/admin/admin_overview_screen.dart';
 import 'screens/admin/admin_schedule_screen.dart';
 import 'screens/admin/admin_notices_screen.dart';
@@ -92,12 +93,14 @@ class _MainShellState extends State<MainShell> {
       screens = [
         const DashboardScreen(),
         const ScheduleScreen(),
+        const StudentMaterialsScreen(),
         const CampusFeedScreen(),
       ];
-      navLabels = ['Dashboard', 'Schedule', 'Campus'];
+      navLabels = ['Dashboard', 'Schedule', 'Materials', 'Campus'];
       destinations = const [
         NavigationDestination(icon: Icon(Icons.dashboard_outlined), selectedIcon: Icon(Icons.dashboard), label: 'Dashboard'),
         NavigationDestination(icon: Icon(Icons.calendar_today_outlined), selectedIcon: Icon(Icons.calendar_today), label: 'Schedule'),
+        NavigationDestination(icon: Icon(Icons.folder_outlined), selectedIcon: Icon(Icons.folder), label: 'Materials'),
         NavigationDestination(icon: Icon(Icons.map_outlined), selectedIcon: Icon(Icons.map), label: 'Campus'),
       ];
     }
