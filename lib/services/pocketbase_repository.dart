@@ -136,7 +136,7 @@ class PocketBaseRepository {
     }
   }
 
-  // 6. Bulk import MoCU master timetable JSON into PocketBase schedules & auto-provision lecturers (with 'user' relation link), venues, programmes, & courses
+  // 6. Bulk import MoCU master timetable JSON into PocketBase schedules & auto-provision lecturers (with 'user' relation link), venues, programmes, & courses (linked via relation)
   Future<int> importMasterTimetable(List<Map<String, dynamic>> timetableJson) async {
     int importedCount = 0;
     Set<String> uniqueInstructors = {};
@@ -183,11 +183,18 @@ class PocketBaseRepository {
         if (venue != null && venue.isNotEmpty) {
           uniqueVenues.add(venue);
         }
+
+        final groupCode = item['group_code']?.toString().trim() ?? '';
+        if (groupCode.isNotEmpty) {
+          final parts = groupCode.split(RegExp(r'\s+'));
+          final progCode = parts.first;
+          uniqueProgrammes.add(progCode);
+        }
       }
 
       List<Future Function()> tasks = [];
 
-      // Auto-provision lecturers first so we capture their user IDs for the 'user' relation field
+      // Auto-provision lecturers first
       for (var lecturerName in uniqueInstructors) {
         final key = lecturerName.toLowerCase();
         if (!lecturerNameToId.containsKey(key)) {
@@ -213,20 +220,53 @@ class PocketBaseRepository {
         }
       }
 
+      // Auto-provision programmes first so we can link relation fields
+      for (var progCode in uniqueProgrammes) {
+        if (!existingProgCodes.contains(progCode)) {
+          existingProgCodes.add(progCode);
+          int progYears = 3;
+          final upperProg = progCode.toUpperCase();
+          if (upperProg.startsWith('D') || upperProg.startsWith('DB') || upperProg.startsWith('DC') || upperProg.startsWith('DH') || upperProg.startsWith('DL') || upperProg.startsWith('DM')) {
+            progYears = 2;
+          } else if (upperProg == 'CIT' || upperProg == 'CAF' || upperProg == 'CHRM' || upperProg == 'CL' || upperProg == 'CLIS' || upperProg == 'CMA' || upperProg == 'CMF' || upperProg == 'CQT') {
+            progYears = 1;
+          } else if (upperProg.startsWith('M') || upperProg.startsWith('PGD')) {
+            progYears = 2;
+          } else if (upperProg == 'LL.B') {
+            progYears = 4;
+          }
+
+          tasks.add(() => pb.collection('programmes').create(body: {
+            'code': progCode,
+            'name': '$progCode Programme',
+            'years': progYears,
+          }));
+        }
+      }
+
       if (tasks.isNotEmpty) {
         await Future.wait(tasks.map((t) => t()));
         tasks.clear();
       }
 
-      // 3. Queue schedule items with 'user' relation field linked to lecturer ID
-      Set<String> uniqueProgrammesSet = {};
+      // Fetch fresh programmes map for relation linking
+      final allProgrammes = await pb.collection('programmes').getList(perPage: 500);
+      Map<String, String> programmeCodeToId = {};
+      for (var p in allProgrammes.items) {
+        final code = p.getStringValue('code').trim().toUpperCase();
+        if (code.isNotEmpty) {
+          programmeCodeToId[code] = p.id;
+        }
+      }
+
+      // 3. Queue schedule items and courses with relation links
       for (var item in timetableJson) {
         final instructor = item['instructor']?.toString().trim() ?? '';
         final lecturerId = lecturerNameToId[instructor.toLowerCase()] ?? '';
 
         final scheduleBody = Map<String, dynamic>.from(item);
         if (lecturerId.isNotEmpty) {
-          scheduleBody['user'] = lecturerId; // Link schedule to user relation
+          scheduleBody['user'] = lecturerId;
         }
 
         tasks.add(() => pb.collection('schedules').create(body: scheduleBody));
@@ -239,7 +279,7 @@ class PocketBaseRepository {
         if (groupCode.isNotEmpty) {
           final parts = groupCode.split(RegExp(r'\s+'));
           final progCode = parts.first;
-          uniqueProgrammesSet.add(progCode);
+          final progId = programmeCodeToId[progCode.toUpperCase()] ?? '';
 
           int year = 1;
           final upperGroup = groupCode.toUpperCase();
@@ -259,33 +299,10 @@ class PocketBaseRepository {
               'course_code': courseCode,
               'course_name': courseName.isNotEmpty ? courseName : courseCode,
               'programme_code': progCode,
+              if (progId.isNotEmpty) 'programme': [progId],
               'year': year,
             }));
           }
-        }
-      }
-
-      // Queue programmes with accurate MoCU academic duration mapping
-      for (var progCode in uniqueProgrammesSet) {
-        if (!existingProgCodes.contains(progCode)) {
-          existingProgCodes.add(progCode);
-          int progYears = 3;
-          final upperProg = progCode.toUpperCase();
-          if (upperProg.startsWith('D') || upperProg.startsWith('DB') || upperProg.startsWith('DC') || upperProg.startsWith('DH') || upperProg.startsWith('DL') || upperProg.startsWith('DM')) {
-            progYears = 2; // Diploma (2 years)
-          } else if (upperProg == 'CIT' || upperProg == 'CAF' || upperProg == 'CHRM' || upperProg == 'CL' || upperProg == 'CLIS' || upperProg == 'CMA' || upperProg == 'CMF' || upperProg == 'CQT') {
-            progYears = 1; // Certificate (1 year)
-          } else if (upperProg.startsWith('M') || upperProg.startsWith('PGD')) {
-            progYears = 2; // Masters / PGD (2 years)
-          } else if (upperProg == 'LL.B') {
-            progYears = 4; // Bachelor of Laws (4 years)
-          }
-
-          tasks.add(() => pb.collection('programmes').create(body: {
-            'code': progCode,
-            'name': '$progCode Programme',
-            'years': progYears,
-          }));
         }
       }
 
@@ -303,7 +320,7 @@ class PocketBaseRepository {
         }
       }
 
-      // 4. Execute all schedule, course, programme, and venue creation tasks in chunks of 10 with 50ms pauses
+      // 4. Execute all creation tasks in chunks of 10 with 50ms pauses
       const int chunkSize = 10;
       for (var i = 0; i < tasks.length; i += chunkSize) {
         final end = i + chunkSize < tasks.length ? i + chunkSize : tasks.length;
@@ -537,7 +554,7 @@ class PocketBaseRepository {
     }
   }
 
-  // 20. Register student, authenticate, and auto-enroll in all courses for programme & year
+  // 20. Register student, authenticate, and auto-enroll in all courses for programme & year (with 'programme' relation link)
   Future<UserModel?> registerStudentWithAutoEnrollment({
     required String name,
     required String email,
@@ -553,13 +570,24 @@ class PocketBaseRepository {
       if (year == 4) romanYear = 'IV';
       final groupCode = '$programmeCode $romanYear';
 
+      // Find programme record ID
+      String programmeRecordId = '';
+      try {
+        final progRes = await pb.collection('programmes').getList(filter: 'code = "$programmeCode"');
+        if (progRes.items.isNotEmpty) {
+          programmeRecordId = progRes.items.first.id;
+        }
+      } catch (e) {
+        print('Error finding programme record ID: $e');
+      }
+
       final userRecord = await pb.collection('users').create(body: {
         'email': email,
         'password': password,
         'passwordConfirm': password,
         'name': name,
         'role': 'student',
-        'programme': programmeCode,
+        if (programmeRecordId.isNotEmpty) 'programme': programmeRecordId,
         'year': year,
         'group_code': groupCode,
         'registration_number': registrationNumber,
