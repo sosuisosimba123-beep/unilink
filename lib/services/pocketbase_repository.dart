@@ -259,19 +259,8 @@ class PocketBaseRepository {
         }
       }
 
-      // 3. Queue schedule items and courses with relation links
+      // 3. Queue courses and programmes first so we have their record IDs for relation linking
       for (var item in timetableJson) {
-        final instructor = item['instructor']?.toString().trim() ?? '';
-        final lecturerId = lecturerNameToId[instructor.toLowerCase()] ?? '';
-
-        final scheduleBody = Map<String, dynamic>.from(item);
-        if (lecturerId.isNotEmpty) {
-          scheduleBody['user'] = lecturerId;
-        }
-
-        tasks.add(() => pb.collection('schedules').create(body: scheduleBody));
-        importedCount++;
-
         final groupCode = item['group_code']?.toString().trim() ?? '';
         final courseCode = item['course_code']?.toString().trim() ?? '';
         final courseName = item['course_name']?.toString().trim() ?? '';
@@ -318,6 +307,42 @@ class PocketBaseRepository {
             'status': 'available',
           }));
         }
+      }
+
+      if (tasks.isNotEmpty) {
+        await Future.wait(tasks.map((t) => t()));
+        tasks.clear();
+      }
+
+      // Fetch fresh courses map for relation linking in schedules
+      final allCoursesRes = await pb.collection('courses').getList(perPage: 500);
+      Map<String, String> courseCodeToId = {};
+      for (var c in allCoursesRes.items) {
+        final code = c.getStringValue('course_code').trim().toUpperCase();
+        if (code.isNotEmpty) {
+          courseCodeToId[code] = c.id;
+        }
+      }
+
+      // 4. Queue schedule items with 'user' and 'course_name' relation links
+      for (var item in timetableJson) {
+        final instructor = item['instructor']?.toString().trim() ?? '';
+        final lecturerId = lecturerNameToId[instructor.toLowerCase()] ?? '';
+        final courseCode = item['course_code']?.toString().trim() ?? '';
+        final courseId = courseCodeToId[courseCode.toUpperCase()] ?? '';
+
+        final scheduleBody = Map<String, dynamic>.from(item);
+        if (lecturerId.isNotEmpty) {
+          scheduleBody['user'] = lecturerId;
+        }
+        if (courseId.isNotEmpty) {
+          scheduleBody['course_name'] = courseId; // relation to courses
+        } else {
+          scheduleBody.remove('course_name');
+        }
+
+        tasks.add(() => pb.collection('schedules').create(body: scheduleBody));
+        importedCount++;
       }
 
       // 4. Execute all creation tasks in chunks of 10 with 50ms pauses

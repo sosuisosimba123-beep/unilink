@@ -24,11 +24,19 @@ class ScheduleModel {
   });
 
   factory ScheduleModel.fromJson(Map<String, dynamic> json) {
+    String cName = '';
+    final cn = json['course_name'];
+    if (cn is String) {
+      cName = cn;
+    } else if (cn is Map && cn['course_name'] != null) {
+      cName = cn['course_name'].toString();
+    }
+
     return ScheduleModel(
       id: json['id'] ?? '',
       userId: json['user'] ?? '',
       courseCode: json['course_code'] ?? '',
-      courseName: json['course_name'] ?? '',
+      courseName: cName.isNotEmpty ? cName : (json['course_code'] ?? 'Course'),
       dayOfWeek: json['day_of_week'] ?? '',
       startTime: json['start_time'] ?? '',
       endTime: json['end_time'] ?? '',
