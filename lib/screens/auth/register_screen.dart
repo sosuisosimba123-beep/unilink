@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../theme.dart';
-import '../../services/pocketbase_repository.dart';
 import '../../services/pocketbase_service.dart';
-import '../../models/programme_model.dart';
 import '../../main.dart';
 import '../../widgets/unilink_logo.dart';
 
@@ -21,33 +19,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   
   String _selectedRole = 'student';
   bool _isLoading = false;
-  bool _isLoadingProgrammes = true;
   String? _errorMessage;
-
-  List<ProgrammeModel> _programmes = [];
-  ProgrammeModel? _selectedProgramme;
-  int _selectedYear = 1;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadProgrammes();
-  }
-
-  Future<void> _loadProgrammes() async {
-    await pbRepository.seedDefaultData();
-    final progs = await pbRepository.getProgrammes();
-    if (mounted) {
-      setState(() {
-        _programmes = progs;
-        if (progs.isNotEmpty) {
-          _selectedProgramme = progs.first;
-          _selectedYear = 1;
-        }
-        _isLoadingProgrammes = false;
-      });
-    }
-  }
 
   Future<void> _handleRegister() async {
     setState(() {
@@ -69,27 +41,22 @@ class _RegisterScreenState extends State<RegisterScreen> {
           });
           return;
         }
-        if (_selectedProgramme == null) {
-          setState(() {
-            _errorMessage = 'Please select a valid academic programme.';
-            _isLoading = false;
-          });
-          return;
-        }
 
-        // Use auto-enrollment registration method
-        final user = await pbRepository.registerStudentWithAutoEnrollment(
-          name: name,
-          email: email,
-          password: password,
-          registrationNumber: regNo,
-          programmeCode: _selectedProgramme!.code,
-          year: _selectedYear,
-        );
+        // Create student record in PocketBase.
+        // The backend `provision_student.pb.js` hook automatically parses registration_number (e.g. MOCU/CIT/2025/26),
+        // resolves institution and programme, computes study year, and assigns role as student.
+        await pocketBaseService.pb.collection('users').create(body: {
+          'email': email,
+          'password': password,
+          'passwordConfirm': password,
+          'name': name,
+          'role': 'student',
+          'registration_number': regNo,
+          'is_on_campus': true,
+        });
 
-        if (user == null) {
-          throw Exception('Student registration and course auto-enrollment failed.');
-        }
+        // Authenticate user
+        await pocketBaseService.login(email, password);
       } else {
         // Lecturer registration
         await pocketBaseService.pb.collection('users').create(body: {
@@ -111,7 +78,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       );
     } catch (e) {
       setState(() {
-        _errorMessage = 'Registration failed. Email may already be in use or password is too short (min 8 chars).';
+        _errorMessage = 'Registration failed. Email may already be in use or password is too short (min 8 chars). Details: $e';
       });
     } finally {
       if (mounted) {
@@ -124,12 +91,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   @override
   Widget build(BuildContext context) {
-    int maxYears = _selectedProgramme?.years ?? 3;
-    List<int> yearList = List.generate(maxYears > 0 ? maxYears : 3, (i) => i + 1);
-    if (!yearList.contains(_selectedYear)) {
-      _selectedYear = 1;
-    }
-
     return Scaffold(
       body: Stack(
         children: [
@@ -258,59 +219,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         controller: _regNoController,
                         decoration: const InputDecoration(
                           labelText: 'Registration Number',
-                          hintText: 'e.g. CIT/2024/0012',
+                          hintText: 'e.g. MOCU/CIT/2025/26',
                           prefixIcon: Icon(Icons.pin_outlined),
                           border: OutlineInputBorder(),
                         ),
                       ),
-                      const SizedBox(height: 16),
-                      _isLoadingProgrammes
-                          ? const Center(child: CircularProgressIndicator())
-                          : DropdownButtonFormField<ProgrammeModel>(
-                              value: _selectedProgramme,
-                              isExpanded: true,
-                              items: _programmes
-                                  .map((prog) => DropdownMenuItem(
-                                        value: prog,
-                                        child: Text('${prog.code} - ${prog.name}', overflow: TextOverflow.ellipsis),
-                                      ))
-                                  .toList(),
-                              onChanged: (prog) {
-                                if (prog != null) {
-                                  setState(() {
-                                    _selectedProgramme = prog;
-                                    _selectedYear = 1;
-                                  });
-                                }
-                              },
-                              decoration: const InputDecoration(
-                                labelText: 'Academic Programme',
-                                border: OutlineInputBorder(),
-                                prefixIcon: Icon(Icons.school_outlined),
-                              ),
-                            ),
-                      const SizedBox(height: 16),
-                      DropdownButtonFormField<int>(
-                        value: _selectedYear,
-                        isExpanded: true,
-                        items: yearList
-                            .map((yr) => DropdownMenuItem(
-                                  value: yr,
-                                  child: Text('Year $yr'),
-                                ))
-                            .toList(),
-                        onChanged: (yr) {
-                          if (yr != null) {
-                            setState(() {
-                              _selectedYear = yr;
-                            });
-                          }
-                        },
-                        decoration: const InputDecoration(
-                          labelText: 'Academic Year / Level',
-                          border: OutlineInputBorder(),
-                          prefixIcon: Icon(Icons.calendar_today_outlined),
-                        ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Format: INST/PROG/YEAR/SEQ (e.g., MOCU/CIT/2025/26). Backend automatically provisions your institution, programme, and academic year.',
+                        style: TextStyle(color: AppColors.onSurfaceVariant, fontSize: 11),
                       ),
                     ],
                     const SizedBox(height: 24),
@@ -328,7 +245,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               height: 20,
                               child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                             )
-                          : const Text('Create Account & Auto-Enroll', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                          : const Text('Create Account', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                     ),
                     const SizedBox(height: 16),
                     TextButton(
